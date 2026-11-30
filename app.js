@@ -9169,15 +9169,17 @@ var LR1Engine = (function () {
     ["о. Минданао", "9°N", "127°E", "о. Гонолулу", "21°N", "160°W"], ["Петропавловск-Камчатский", "52°30′N", "159°E", "о. Таити", "17°30′S", "150°W"]
   ];
   function variantData(v) { var x = V8[v] || V8[1]; return { variant: String(v), n1: x[0], p1: x[1], l1: x[2], n2: x[3], p2: x[4], l2: x[5], d1: "", d2: "", ik: "", lr8Revision: 1 }; }
-  var photoPath = "m/nav-gnomonic/95012.jpg", chartPhoto;
+  var photoPaths = {95012: "m/nav-gnomonic/95012.jpg", 96012: "m/nav-gnomonic/96012.jpg"}, photos = {};
   function loadChart() {
-    if (chartPhoto) return Promise.resolve();
-    return new Promise(function (resolve) {
-      var img = new Image();
-      img.onload = function () { chartPhoto = img; resolve(); };
-      img.onerror = function () { resolve(); };
-      img.src = photoPath;
-    });
+    return Promise.all(Object.keys(photoPaths).map(function (id) {
+      if (photos[id]) return;
+      return new Promise(function (resolve) {
+        var img = new Image();
+        img.onload = function () { photos[id] = img; resolve(); };
+        img.onerror = function () { resolve(); };
+        img.src = photoPaths[id];
+      });
+    }));
   }
   function vec(p, l) {
     var c = Math.cos(p * R);
@@ -9219,6 +9221,12 @@ var LR1Engine = (function () {
     return { x: 1300 + 1000*(0.00754984*x + 0.54695647*y - 0.02687610*z)/w,
       y: 950 + 1000*(-0.23613647*x - 0.00787637*y - 0.47664850*z)/w };
   }
+  // Система координат фотомозаики северного листа: 530 пикселей на единицу плоскости.
+  var northFrame = basis(30,-170);
+  function northernXY(p,l) {
+    var v=project(vec(p,l),northFrame);
+    return v && {x:1050+530*v.x,y:480-530*v.y};
+  }
   function solve(d) {
     function invalid(message) { return { warn: [message], steps: [] }; }
     var p1=L.parseAng(d.p1), l1=L.parseAng(d.l1), p2=L.parseAng(d.p2), l2=L.parseAng(d.l2);
@@ -9245,20 +9253,23 @@ var LR1Engine = (function () {
         return invalid("Проверьте отсчёт "+labels[i]+(i===2?" (от 0° до 360°, исключая 360°).":" (от 0 до 10 800 миль)."));
       readings[i]=n; manual.push(labels[i]);
     }
-    var usePhoto=!!chartPhoto && south && [A,B].concat(pts,[q]).every(function (p) {
-      var xy=photoXY(p.p,p.l); return xy && xy.x>85 && xy.x<2460 && xy.y>255 && xy.y<1705;
+    var chart=south?"95012":"96012", photo=photos[chart], locate=south?photoXY:northernXY;
+    var usePhoto=!!photo && [A,B].concat(pts,[q]).every(function (p) {
+      var xy=locate(p.p,p.l);
+      return xy && (south ? xy.x>85 && xy.x<2460 && xy.y>255 && xy.y<1705 :
+        xy.x>=0 && xy.x<photo.width && xy.y>=0 && xy.y<photo.height);
     });
-    var mapTitle=usePhoto?"Прокладка на карте № 95012":"Прокладка на расчётной гномонической сетке";
+    var mapTitle=usePhoto?"Прокладка на карте № "+chart:"Прокладка на расчётной гномонической сетке";
     var half=Math.ceil(pts.length/2), rows=pts.slice(0,half).map(function (p,i) {
       var b=pts[i+half]; return [String(i+1),dm(p.p,"lat",0),dm(p.l,"lon",0),b?String(i+half+1):"",b?dm(b.p,"lat",0):"",b?dm(b.l,"lon",0):""];
     });
-    var chart=south?"95012":"96012";
     var source=variantData(d.variant), notes=[];
     [["p1","Широта А","lat"],["l1","Долгота А","lon"],["p2","Широта Б","lat"],["l2","Долгота Б","lon"]].forEach(function (item) {
       var key=item[0], original=L.parseAng(source[key]), actual=L.parseAng(d[key]);
       if (Math.abs(actual-original)>1e-8)
         notes.push(item[1]+" по табл. 8.1 — "+dm(original,item[2],1)+", в расчёте — "+dm(actual,item[2],1)+".");
     });
+    if (usePhoto && !south) notes.push("Карта № 96012 совмещена по трём фотографиям. Координаты промежуточных точек рассчитаны до минуты.");
     if (!usePhoto) notes.push("Прокладка выполнена на расчётной гномонической сетке. Для измерений по оригиналу требуется лист № "+chart+".");
 
     var steps=[
@@ -9274,14 +9285,14 @@ var LR1Engine = (function () {
        figs:["gn"]}
     ];
     var warn=[];
-    if (!usePhoto) warn.push(south?"Фотоподложка недоступна для этого построения. Показана расчётная сетка.":"Для вариантов 20–26 требуется карта № 96012. В материалах есть южный лист № 95012. Здесь использована расчётная сетка.");
-    return {steps:steps,warn:warn,A:A,B:B,q:q,pts:pts,usePhoto:usePhoto,mapTitle:mapTitle,frame:frame};
+    if (!usePhoto) warn.push("Фотоподложка недоступна для этого построения. Показана расчётная сетка.");
+    return {steps:steps,warn:warn,A:A,B:B,q:q,pts:pts,chart:chart,usePhoto:usePhoto,mapTitle:mapTitle,frame:frame};
   }
   function draw(cv,LK,d,r) {
     var W=1600,H=840;cv.width=W;cv.height=H;
     var c=cv.getContext("2d");
     function xy(p) {
-      if (r.usePhoto) return photoXY(p.p,p.l);
+      if (r.usePhoto) return r.chart==="95012"?photoXY(p.p,p.l):northernXY(p.p,p.l);
       var v=project(vec(p.p,p.l),r.frame);return v && {x:v.x,y:-v.y};
     }
     var A=xy(r.A),B=xy(r.B), pad=115;
@@ -9290,7 +9301,8 @@ var LR1Engine = (function () {
     function Y(v){return H/2+(v.y-(A.y+B.y)/2)*scale;}
     c.fillStyle="#faf9f4";c.fillRect(0,0,W,H);
     if(r.usePhoto) {
-      c.drawImage(chartPhoto,X({x:0}),Y({y:0}),2560*scale,1920*scale);
+      var photo=photos[r.chart];
+      c.drawImage(photo,X({x:0}),Y({y:0}),photo.width*scale,photo.height*scale);
     } else {
       c.strokeStyle="#bccbd1";c.lineWidth=1.5;
       function grid(f,start,end) {
@@ -9319,7 +9331,7 @@ var LR1Engine = (function () {
     variantName:function(v){return v+" · "+V8[v][0]+" → "+V8[v][3];},
     figs:{gn:{caption:"Прокладка дуги большого круга",draw:draw}},
     hint:'<a href="m/nav-lab/065.jpg" target="_blank" rel="noopener">Задание, с. 66</a> · <a href="m/nav-lab/066.jpg" target="_blank" rel="noopener">Форма отчёта, с. 67</a> · <a href="m/nav-lab/067.jpg" target="_blank" rel="noopener">Варианты, с. 68</a>',
-    inputNote:'<details open><summary>Карты и порядок измерений</summary><p><a href="m/nav-gnomonic/95012.jpg" target="_blank">Карта № 95012 целиком</a> · <a href="m/nav-gnomonic/scales.jpg" target="_blank">Шкалы</a> · <a href="m/nav-gnomonic/nomogram.jpg" target="_blank">Курсовая номограмма</a> · <a href="m/nav-gnomonic/rules.jpg" target="_blank">Правила на карте</a></p><p>Соедините А и Б прямой. Отметьте пересечения с меридианами через 10° и отдельно точку через 5° от А. Опустите перпендикуляр из центра карты на АБ. Для первого измерения перенесите участки прямой на измерительный меридиан, для второго используйте экваториальную шкалу по правилам листа. Курс первой хорды снимите по курсовой номограмме.</p><p>Программа выводит расчётные значения для сверки. Свои отсчёты можно внести выше. Для вариантов 20–26 требуется северный лист № 96012.</p></details>',
+    inputNote:'<details open><summary>Карты и порядок измерений</summary><p><a href="m/nav-gnomonic/95012.jpg" target="_blank">Карта № 95012 целиком</a> · <a href="m/nav-gnomonic/scales.jpg" target="_blank">Шкалы</a> · <a href="m/nav-gnomonic/nomogram.jpg" target="_blank">Курсовая номограмма</a> · <a href="m/nav-gnomonic/rules.jpg" target="_blank">Правила на карте</a></p><p><a href="m/nav-gnomonic/96012.jpg" target="_blank">Карта № 96012 по трём кадрам</a> · <a href="m/nav-gnomonic/96012-west.jpg" target="_blank">Запад</a> · <a href="m/nav-gnomonic/96012-center.jpg" target="_blank">Центр</a> · <a href="m/nav-gnomonic/96012-east.jpg" target="_blank">Восток и номограмма</a></p><p>Соедините А и Б прямой. Отметьте пересечения с меридианами через 10° и отдельно точку через 5° от А. Опустите перпендикуляр из центра карты на АБ. Для первого измерения перенесите участки прямой на измерительный меридиан, для второго используйте экваториальную шкалу по правилам листа. Курс первой хорды снимите по курсовой номограмме.</p><p>Программа выводит расчётные значения для сверки. Свои отсчёты можно внести выше. Для вариантов 20–26 требуется северный лист № 96012.</p></details>',
     sections:[{title:"Маршрут по табл. 8.1",fields:[["n1","Пункт отшествия",{wide:true}],["p1","Широта А"],["l1","Долгота А"],["n2","Пункт пришествия",{wide:true}],["p2","Широта Б"],["l2","Долгота Б"]]},
       {title:"Отсчёты с бумажной карты (при наличии)",fields:[["d1","Первый способ",{num:true,unit:"миль"}],["d2","Второй способ",{num:true,unit:"миль"}],["ik","ИК первой хорды по номограмме",{num:true,unit:"°"}]]}]
   });
