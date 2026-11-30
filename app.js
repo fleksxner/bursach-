@@ -852,7 +852,15 @@ var App = (function () {
       id: cfg.id, sec: cfg.sec, tkey: cfg.tkey, order: cfg.order, no: cfg.no, short: cfg.short, title: cfg.title, desc: cfg.desc,
       titleTopic: cfg.titleTopic, titleKind: cfg.titleKind,
       titleExtra: function () { return !S.data ? "" : cfg.varText ? cfg.varText(S.data) : nVar.length > 1 ? "Вариант " + S.data.variant : ""; },
-      render: render, _test: { solve: cfg.solve, variantData: cfg.variantData }
+      render: cfg.prepare ? function (main) {
+        var loading = el("div", { class: "mode-hint" });
+        loading.textContent = "Загрузка карты…";
+        main.appendChild(loading);
+        cfg.prepare().then(function () {
+          if (loading.parentNode !== main) return;
+          main.removeChild(loading); render(main);
+        });
+      } : render, _test: { solve: cfg.solve, variantData: cfg.variantData }
     });
   };
 })();
@@ -9156,83 +9164,164 @@ var LR1Engine = (function () {
     ["Данидин", "46°S", "171°E", "з. Пеньяс", "48°S", "76°W"], ["о. Стьюарт", "48°S", "169°E", "Магелланов пролив", "53°S", "76°W"], ["м. Северный", "33°S", "173°E", "о. Пасхи", "27°S", "109°W"],
     ["Пуэрто-Этен", "7°S", "80°W", "м. Восточный", "38°S", "180°"], ["Веллингтон", "42°S", "177°E", "Арика", "19°S", "71°W"], ["о. Пасхи", "28°S", "110°W", "Хобарт (Тасмания)", "44°S", "149°E"],
     ["о. Гавайи", "20°N", "154°W", "о. Исабела", "1°S", "93°W"], ["о. Сан-Кристобаль", "1°S", "89°W", "о. Питт (Новая Зеландия)", "44°S", "175°W"], ["о. Тонгатапу", "22°S", "174°W", "Магелланов пролив", "53°S", "76°W"],
-    ["о. Тасмания", "44°S", "149°E", "о. Пасхи", "28°S", "110°W"], ["о. Окинава", "26°N", "129°E", "о. Гуадалупе", "29°N", "118°W"], ["Апиа (о. Самоа)", "13°30′S", "171°W", "Акапулько (Мексика)", "16°30′N", "101°W"],
+    ["о. Тасмания", "44°S", "149°E", "о. Пасхи", "28°S", "110°W"], ["о. Окинава", "26°N", "129°E", "о. Гуадалупе", "29°N", "119°W"], ["Апиа (о. Самоа)", "13°30′S", "171°W", "Акапулько (Мексика)", "16°30′N", "101°W"],
     ["Токио", "34°N", "140°E", "о. Таити", "18°S", "151°W"], ["Токио", "34°N", "140°E", "Сан-Диего", "32°N", "118°W"], ["м. Эримо", "41°30′N", "144°E", "о. Кларион", "18°30′N", "115°W"],
     ["о. Минданао", "9°N", "127°E", "о. Гонолулу", "21°N", "160°W"], ["Петропавловск-Камчатский", "52°30′N", "159°E", "о. Таити", "17°30′S", "150°W"]
   ];
-  function variantData(v) { var x = V8[v] || V8[1]; return { variant: String(v), n1: x[0], p1: x[1], l1: x[2], n2: x[3], p2: x[4], l2: x[5], chart: +v <= 19 ? "95012 (Южная часть Тихого океана)" : "96012 (Северная часть Тихого океана)" }; }
-  function vec(p, l) { return [Math.cos(p * R) * Math.cos(l * R), Math.cos(p * R) * Math.sin(l * R), Math.sin(p * R)]; }
-  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
-  function lon(v) { return dm(v, "lon", 0); } function lat(v) { return dm(v, "lat", 0); }
-  function solve(d) {
-    var p1 = L.parseAng(d.p1), l1 = L.parseAng(d.l1), p2 = L.parseAng(d.p2), l2 = L.parseAng(d.l2), dl = n180(l2 - l1);
-    var h = cross(vec(p1, l1), vec(p2, l2)); if (h[2] < 0) h = [-h[0], -h[1], -h[2]];
-    var inc = Math.acos(h[2] / Math.sqrt(h[0] * h[0] + h[1] * h[1] + h[2] * h[2])) / R, l0 = Math.atan2(h[0], -h[1]) / R;
-    function phiAt(la) { return Math.atan(Math.tan(inc * R) * Math.sin((la - l0) * R)) / R; }
-    var dir = dl >= 0 ? 1 : -1, pts = [], first = dir > 0 ? Math.floor(l1 / 10 + 1e-9) * 10 + 10 : Math.ceil(l1 / 10 - 1e-9) * 10 - 10;
-    for (var k = 0; k < 40; k++) { var la = first + dir * 10 * k; if (dir * n180(l2 - la) <= 1e-9) break; pts.push([n180(la), phiAt(la)]); }
-    var cosD = Math.sin(p1 * R) * Math.sin(p2 * R) + Math.cos(p1 * R) * Math.cos(p2 * R) * Math.cos(dl * R), D = Math.acos(Math.max(-1, Math.min(1, cosD))) / R * 60;
-    var segs = [[l1, p1]].concat(pts).concat([[l2, p2]]), D2 = 0, rows2 = [];
-    for (var i = 1; i < segs.length; i++) { var a = segs[i - 1], b = segs[i], dpm = (b[1] - a[1]) * 60, dlm2 = n180(b[0] - a[0]) * 60, rm = L.MP(b[1]) - L.MP(a[1]), kk = Math.atan2(Math.abs(dlm2), Math.abs(rm)), s = Math.abs(dpm) > 1 ? Math.abs(dpm) / Math.cos(kk) : Math.abs(dlm2) * Math.cos((a[1] + b[1]) / 2 * R); D2 += s; rows2.push([String(i), lon(a[0]) + " → " + lon(b[0]), f(s, 1)]); }
-    var l5 = n180(l1 + dir * 5), p5 = phiAt(l5), rmp = L.MP(p5) - L.MP(p1), dlm = n180(l5 - l1) * 60, IK = n360(Math.atan2(dlm, rmp) / R);
-    var Kh = Math.atan2(Math.sin(Math.abs(dl) * R), Math.cos(p1 * R) * Math.tan(p2 * R) - Math.sin(p1 * R) * Math.cos(Math.abs(dl) * R)) / R, KhC = dl >= 0 ? Kh : 360 - Kh;
-    var st = [
-      { no: 1, noLabel: "", title: "Исходные данные", paras: ["Карта в гномонической проекции адм. № " + d.chart + ". Пункт отшествия — " + d.n1 + ": φ = " + lat(p1) + ", λ = " + lon(l1) + ". Пункт пришествия — " + d.n2 + ": φ = " + lat(p2) + ", λ = " + lon(l2) + ".",
-        "На гномонической карте дуга большого круга изображается прямой линией: пункты отшествия и пришествия соединяются прямой по параллельной линейке, с неё снимаются координаты промежуточных точек через Δλ = 10° (первая — на ближайшей долготе, кратной 10°)."], lines: [] },
-      { no: 2, noLabel: "", title: "Координаты промежуточных точек", figs: ["gn"], lines: ["Контроль расчётом: tg φi = tg i · sin(λi − λ₀), где λ₀ = " + dm(n180(l0), "lon", 1) + ", i = " + f(inc, 2) + "°"],
-        tables: [{ headers: ["№", "φi", "λi"], rows: pts.map(function (p, i) { return [String(i + 1), dm(p[1], "lat", 0), lon(p[0])]; }), widths: [2, 6, 6] }],
-        answer: pts.length + " точек через 10° по долготе" },
-      { no: 3, noLabel: "", title: "Ортодромическое расстояние", lines: [
-        "Способ 1 (по шкале карты / формуле): cos D = sin φ₁ sin φ₂ + cos φ₁ cos φ₂ cos Δλ → D₁ = " + f(D, 1) + " миль",
-        "Способ 2 (по хордам — сумма локсодромических отрезков между промежуточными точками): D₂ = Σ Di = " + f(D2, 1) + " миль"],
-        tables: [{ headers: ["Участок", "Между долготами", "Di, миль"], rows: rows2.concat([["Σ", "", f(D2, 1)]]), widths: [2, 8, 4], boldLast: true }],
-        answer: "D ортодромическая₁ = " + f(D, 0) + " миль, D ортодромическая₂ = " + f(D2, 0) + " миль" },
-      { no: 4, noLabel: "", title: "ИК₁ по первой хорде (в точку через Δλ = 5°)", lines: [
-        "Промежуточная точка: λ = " + dm(l5, "lon", 1) + ", φ (снимается с карты) = " + dm(p5, "lat", 1),
-        "Начальный ортодромический курс Kн = " + f(KhC, 1) + "° (по курсовой номограмме карты)",
-        "По хорде (локсодромия): tg ИК = Δλ′ / РМЧ = " + f(Math.abs(dlm), 1) + " / " + f(Math.abs(rmp), 1) + " → ИК₁ = " + f(IK, 1) + "°"],
-        answer: "ИК₁ по хорде 1 = " + f(IK, 1) + "° в промежуточную точку через Δλ = 5°" }
-    ];
-    return { steps: st, g: { p1: p1, l1: l1, p2: p2, l2: l2, pts: pts, inc: inc, l0: l0, dl: dl } };
+  function variantData(v) { var x = V8[v] || V8[1]; return { variant: String(v), n1: x[0], p1: x[1], l1: x[2], n2: x[3], p2: x[4], l2: x[5], d1: "", d2: "", ik: "", lr8Revision: 1 }; }
+  var photoPath = "m/nav-gnomonic/95012.jpg", chartPhoto;
+  function loadChart() {
+    if (chartPhoto) return Promise.resolve();
+    return new Promise(function (resolve) {
+      var img = new Image();
+      img.onload = function () { chartPhoto = img; resolve(); };
+      img.onerror = function () { resolve(); };
+      img.src = photoPath;
+    });
   }
-  var figs = { gn: { caption: "Дуга большого круга на карте в гномонической проекции", draw: function (cv, LK, d, r) {
-    var g = r.g, W = 1400, H = 1000; cv.width = W; cv.height = H; var c = cv.getContext("2d"), FONT = LK.font, INK = LK.ink || "#1d3557";
-    c.fillStyle = "#fff"; c.fillRect(0, 0, W, H);
-    var lc = g.l1 + g.dl / 2, pc = (g.p1 + g.p2) / 2;
-    function G(p, l) { var dl = n180(l - lc) * R, pp = p * R, p0 = pc * R, cc = Math.sin(p0) * Math.sin(pp) + Math.cos(p0) * Math.cos(pp) * Math.cos(dl);
-      return { x: Math.cos(pp) * Math.sin(dl) / cc, y: (Math.cos(p0) * Math.sin(pp) - Math.sin(p0) * Math.cos(pp) * Math.cos(dl)) / cc, ok: cc > 0.15 }; }
-    var all = [[g.p1, g.l1], [g.p2, g.l2]].concat(g.pts.map(function (p) { return [p[1], p[0]]; })).map(function (q) { return G(q[0], q[1]); });
-    var xs = all.map(function (q) { return q.x; }), ys = all.map(function (q) { return q.y; }), x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
-    var padx = (x1 - x0) * 0.15 + 0.05, pady = (y1 - y0) * 0.25 + 0.08; x0 -= padx; x1 += padx; y0 -= pady; y1 += pady;
-    var s = Math.min((W - 140) / (x1 - x0), (H - 120) / (y1 - y0)), ox = 70 + ((W - 140) - (x1 - x0) * s) / 2, oy = 50 + ((H - 120) - (y1 - y0) * s) / 2;
-    function X(q) { return ox + (q.x - x0) * s; } function Y(q) { return oy + (y1 - q.y) * s; }
-    c.save(); c.beginPath(); c.rect(70, 50, W - 140, H - 120); c.clip();
-    c.strokeStyle = "#d4d4d4"; c.lineWidth = 1.5; c.font = "18px " + FONT; c.fillStyle = "#555";
-    for (var la = -180; la < 180; la += 10) { c.beginPath(); var on = false; for (var ph = -80; ph <= 80; ph += 2) { var q = G(ph, la); if (!q.ok) { on = false; continue; } if (on) c.lineTo(X(q), Y(q)); else { c.moveTo(X(q), Y(q)); on = true; } } c.stroke(); }
-    for (var ph2 = -80; ph2 <= 80; ph2 += 10) { c.beginPath(); var on2 = false; for (var lb = -180; lb <= 180; lb += 1) { var q2 = G(ph2, lb); if (!q2.ok) { on2 = false; continue; } if (on2) c.lineTo(X(q2), Y(q2)); else { c.moveTo(X(q2), Y(q2)); on2 = true; } } c.stroke(); }
-    c.restore();
-    c.fillStyle = "#555"; c.font = "18px " + FONT; c.textAlign = "center";
-    var best = pc, bd = 1e9, bestL = lc, bl = 1e9;
-    for (var t = -85; t <= 85; t += 0.25) { var qt = G(t, lc); var ty = pc < 0 ? 80 : H - 95; if (qt.ok && Math.abs(Y(qt) - ty) < bd) { bd = Math.abs(Y(qt) - ty); best = t; } }
-    for (var u = -180; u <= 180; u += 0.25) { var qu = G(pc, u); if (qu.ok && Math.abs(X(qu) - 95) < bl) { bl = Math.abs(X(qu) - 95); bestL = u; } }
-    c.fillStyle = "#444"; c.font = "18px " + FONT; c.textAlign = "center";
-    for (var la3 = -180; la3 < 180; la3 += 10) { var qq = G(best, la3); if (qq.ok && X(qq) > 90 && X(qq) < W - 90) { var nl = n180(la3); c.fillText(Math.abs(nl) + "°" + (nl > 0 && nl < 180 ? "E" : nl < 0 ? "W" : ""), X(qq), Y(qq) + (pc < 0 ? -6 : 22)); } }
-    c.textAlign = "left";
-    for (var ph3 = -80; ph3 <= 80; ph3 += 10) { var qp = G(ph3, bestL); if (qp.ok && Y(qp) > 60 && Y(qp) < H - 110 && X(qp) > 75 && X(qp) < W - 120) c.fillText(Math.abs(ph3) + "°" + (ph3 > 0 ? "N" : ph3 < 0 ? "S" : ""), X(qp) + 4, Y(qp) - 6); }
-    var A = G(g.p1, g.l1), B = G(g.p2, g.l2);
-    c.strokeStyle = "#c1121f"; c.lineWidth = 4; c.beginPath(); c.moveTo(X(A), Y(A)); c.lineTo(X(B), Y(B)); c.stroke();
-    g.pts.forEach(function (p, i) { var q = G(p[1], p[0]); c.fillStyle = "#c1121f"; c.beginPath(); c.arc(X(q), Y(q), 7, 0, 2 * Math.PI); c.fill(); c.fillStyle = "#111"; c.font = "600 20px " + FONT; c.textAlign = "left"; c.fillText(String(i + 1), X(q) + 8, Y(q) - 8); });
-    [[A, d.n1], [B, d.n2]].forEach(function (z, i) { c.fillStyle = INK; c.beginPath(); c.arc(X(z[0]), Y(z[0]), 11, 0, 2 * Math.PI); c.fill(); c.font = "700 24px " + FONT; c.textAlign = i ? "right" : "left"; c.fillText(z[1], X(z[0]) + (i ? -14 : 14), Y(z[0]) + 30); });
-    c.fillStyle = "#333"; c.font = "18px " + FONT; c.textAlign = "left"; c.fillText("Меридианы и параллели через 10°. На гномонической карте ДБК — прямая линия.", 70, H - 14);
-  } } };
+  function vec(p, l) {
+    var c = Math.cos(p * R);
+    return [c * Math.cos(l * R), c * Math.sin(l * R), Math.sin(p * R)];
+  }
+  function dot(a, b) { return a[0]*b[0] + a[1]*b[1] + a[2]*b[2]; }
+  function cross(a, b) { return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]; }
+  function unit(a) { var n = Math.hypot.apply(null, a); return a.map(function (v) { return v / n; }); }
+  function basis(p, l) {
+    return { center: vec(p, l), east: vec(0, l + 90), north: vec(p + 90, l) };
+  }
+  function project(v, frame) {
+    var z = dot(v, frame.center);
+    return z > 1e-8 ? { x: dot(v, frame.east)/z, y: dot(v, frame.north)/z } : null;
+  }
+  // Перенос прямой АБ на измерительный меридиан и на экваториальную шкалу.
+  function distances(a, b, frame) {
+    var A = project(a, frame), B = project(b, frame);
+    var dx = B.x-A.x, dy = B.y-A.y, length = Math.hypot(dx,dy);
+    var ux = dx/length, uy = dy/length;
+    var h = A.x*uy - A.y*ux; // центральный перпендикуляр к АБ
+    var scale = Math.hypot(1,h);
+    var ma = Math.atan((A.x*ux + A.y*uy)/scale);
+    var mb = Math.atan((B.x*ux + B.y*uy)/scale);
+    // На экваторе долготы отсчитываются от меридиана основания перпендикуляра.
+    var east = frame.east.map(function (v,i) { return ux*v + uy*frame.north[i]; });
+    var zero = unit(frame.center.map(function (v,i) {
+      return v + h*(uy*frame.east[i]-ux*frame.north[i]);
+    }));
+    function longitude(v) { return Math.atan2(dot(v,east),dot(v,zero))/R; }
+    return [Math.abs(mb-ma)/R*60, Math.abs(n180(longitude(b)-longitude(a)))*60];
+  }
+  // Проективная привязка к сетке общего снимка 2560 × 1920.
+  // Опорные отсчёты: меридианы рамки и пересечения параллелей с 135° W.
+  function photoXY(p, l) {
+    var a = (l+135)*R, x = Math.cos(a), y = Math.sin(a), z = Math.tan(p*R);
+    var w = x + 0.02553031*y - 0.49383747*z;
+    if (w <= 0) return null;
+    return { x: 1300 + 1000*(0.00754984*x + 0.54695647*y - 0.02687610*z)/w,
+      y: 950 + 1000*(-0.23613647*x - 0.00787637*y - 0.47664850*z)/w };
+  }
+  function solve(d) {
+    function invalid(message) { return { warn: [message], steps: [] }; }
+    var p1=L.parseAng(d.p1), l1=L.parseAng(d.l1), p2=L.parseAng(d.p2), l2=L.parseAng(d.l2);
+    if (![p1,l1,p2,l2].every(isFinite) || Math.max(Math.abs(p1),Math.abs(p2))>=90 || Math.max(Math.abs(l1),Math.abs(l2))>180)
+      return invalid("Проверьте широту и долготу обоих пунктов.");
+    var dl=n180(l2-l1), dir=Math.sign(dl);
+    if (Math.abs(dl)<5 || Math.abs(dl)>=180-1e-8) return invalid("Для построения первой хорды и промежуточных меридианов разность долгот должна быть от 5° до 180° (исключая 180°).");
+    var a=vec(p1,l1), b=vec(p2,l2), normal=cross(a,b);
+    function phiAt(l) { return Math.atan(-(normal[0]*Math.cos(l*R)+normal[1]*Math.sin(l*R))/normal[2])/R; }
+    var first=dir>0 ? Math.floor(l1/10)*10+10 : Math.ceil(l1/10)*10-10, pts=[];
+    for (var l=first; dir*(l1+dl-l)>1e-8; l+=dir*10) pts.push({l:n180(l),p:phiAt(l)});
+    var q={l:n180(l1+dir*5),p:phiAt(l1+dir*5)};
+    var A={p:p1,l:l1}, B={p:p2,l:l2}, south=+d.variant<=19;
+    var frame=basis(south?-30:30,south?-135:-165);
+    if (!project(a,frame) || !project(b,frame)) frame=basis((p1+p2)/2,l1+dl/2);
+    var ds=distances(a,b,frame);
+    var course=n360(Math.atan2(dir*300,L.MP(q.p)-L.MP(p1))/R);
+    var readings=[ds[0],ds[1],course], labels=["D₁","D₂","ИК₁"], manual=[];
+    for (var i=0;i<3;i++) {
+      var value=String(d[["d1","d2","ik"][i]] || "").trim();
+      if (!value) continue;
+      var n=Number(value.replace(",","."));
+      if (!isFinite(n) || (i===2 ? n<0 || n>=360 : n<=0 || n>10800))
+        return invalid("Проверьте отсчёт "+labels[i]+(i===2?" (от 0° до 360°, исключая 360°).":" (от 0 до 10 800 миль)."));
+      readings[i]=n; manual.push(labels[i]);
+    }
+    var usePhoto=!!chartPhoto && south && [A,B].concat(pts,[q]).every(function (p) {
+      var xy=photoXY(p.p,p.l); return xy && xy.x>85 && xy.x<2460 && xy.y>255 && xy.y<1705;
+    });
+    var mapTitle=usePhoto?"Прокладка на карте № 95012":"Прокладка на расчётной гномонической сетке";
+    var half=Math.ceil(pts.length/2), rows=pts.slice(0,half).map(function (p,i) {
+      var b=pts[i+half]; return [String(i+1),dm(p.p,"lat",0),dm(p.l,"lon",0),b?String(i+half+1):"",b?dm(b.p,"lat",0):"",b?dm(b.l,"lon",0):""];
+    });
+    var chart=south?"95012":"96012";
+    var source=variantData(d.variant), notes=[];
+    [["p1","Широта А","lat"],["l1","Долгота А","lon"],["p2","Широта Б","lat"],["l2","Долгота Б","lon"]].forEach(function (item) {
+      var key=item[0], original=L.parseAng(source[key]), actual=L.parseAng(d[key]);
+      if (Math.abs(actual-original)>1e-8)
+        notes.push(item[1]+" по табл. 8.1 — "+dm(original,item[2],1)+", в расчёте — "+dm(actual,item[2],1)+".");
+    });
+    if (!usePhoto) notes.push("Прокладка выполнена на расчётной гномонической сетке. Для измерений по оригиналу требуется лист № "+chart+".");
+
+    var steps=[
+      {no:1,noLabel:"",title:"Пункты перехода · карта № "+chart,lines:[],paras:notes,tables:[{
+        headers:["Пункт отшествия","Пункт пришествия"],rows:[[d.n1,d.n2],[dm(p1,"lat",0)+" · "+dm(l1,"lon",0),dm(p2,"lat",0)+" · "+dm(l2,"lon",0)]],widths:[8,8]}]},
+      {no:2,noLabel:"",title:"Координаты промежуточных точек",lines:[],tables:[{headers:["№","Широта φ","Долгота λ","№","Широта φ","Долгота λ"],rows:rows,widths:[1,3.5,3.5,1,3.5,3.5]}]},
+      {no:3,noLabel:"",title:"Ортодромическое расстояние и курс первой хорды",lines:[
+        "D₁ (меридианная шкала) = "+f(readings[0],0)+" миль",
+        "D₂ (экваториальная шкала) = "+f(readings[1],0)+" миль",
+        "Точка первой хорды при Δλ = 5°: φ = "+dm(q.p,"lat",0)+", λ = "+dm(q.l,"lon",0),
+        "ИК₁ по первой хорде = "+f(readings[2],1)+"°"],
+       after:[manual.length === 3 ? "Расстояния и курс внесены по отсчётам с карты." : manual.length ? "Введённые отсчёты с карты: "+manual.join(", ")+". Остальные значения получены расчётным построением." : "Электронное построение. Расстояния приведены по двум шкалам, ИК₁ вычислен по координатам концов хорды."],
+       figs:["gn"]}
+    ];
+    var warn=[];
+    if (!usePhoto) warn.push(south?"Фотоподложка недоступна для этого построения. Показана расчётная сетка.":"Для вариантов 20–26 требуется карта № 96012. В материалах есть южный лист № 95012. Здесь использована расчётная сетка.");
+    return {steps:steps,warn:warn,A:A,B:B,q:q,pts:pts,usePhoto:usePhoto,mapTitle:mapTitle,frame:frame};
+  }
+  function draw(cv,LK,d,r) {
+    var W=1600,H=840;cv.width=W;cv.height=H;
+    var c=cv.getContext("2d");
+    function xy(p) {
+      if (r.usePhoto) return photoXY(p.p,p.l);
+      var v=project(vec(p.p,p.l),r.frame);return v && {x:v.x,y:-v.y};
+    }
+    var A=xy(r.A),B=xy(r.B), pad=115;
+    var scale=Math.min((W-2*pad)/Math.max(1e-9,Math.abs(B.x-A.x)),(H-260)/Math.max(1e-9,Math.abs(B.y-A.y)));
+    function X(v){return W/2+(v.x-(A.x+B.x)/2)*scale;}
+    function Y(v){return H/2+(v.y-(A.y+B.y)/2)*scale;}
+    c.fillStyle="#faf9f4";c.fillRect(0,0,W,H);
+    if(r.usePhoto) {
+      c.drawImage(chartPhoto,X({x:0}),Y({y:0}),2560*scale,1920*scale);
+    } else {
+      c.strokeStyle="#bccbd1";c.lineWidth=1.5;
+      function grid(f,start,end) {
+        c.beginPath();var prev=null;
+        for(var i=start;i<=end;i++){var p=xy(f(i));if(p){if(prev)c.lineTo(X(p),Y(p));else c.moveTo(X(p),Y(p));}prev=p;}c.stroke();
+      }
+      for(var l=-180;l<180;l+=10) grid(function(p){return {p:p,l:l};},-89,89);
+      for(var p=-80;p<=80;p+=10) grid(function(l){return {p:p,l:l};},-180,180);
+    }
+    c.beginPath();c.moveTo(X(A),Y(A));c.lineTo(X(B),Y(B));c.strokeStyle="white";c.lineWidth=8;c.stroke();c.strokeStyle="#075771";c.lineWidth=4;c.stroke();
+    function mark(p,label,offset,color) {
+      var v=xy(p),x=X(v),y=Y(v);c.beginPath();c.arc(x,y,7,0,2*Math.PI);c.fillStyle=color;c.fill();c.strokeStyle="white";c.lineWidth=2;c.stroke();
+      c.font="bold 25px "+LK.font;c.textAlign="center";c.lineJoin="round";c.lineWidth=6;c.strokeText(label,x,y+offset);c.fillStyle=color;c.fillText(label,x,y+offset);
+    }
+    r.pts.forEach(function(p,i){mark(p,String(i+1),i%2?32:-14,"#084962");});
+    mark(r.A,"А",34,"#132c40");mark(r.B,"Б",-18,"#132c40");mark(r.q,"Δλ 5°",60,"#8b3520");
+    c.fillStyle="rgba(255,255,255,.93)";c.fillRect(0,0,W,56);c.fillStyle="#16384b";c.font="bold 27px "+LK.font;c.textAlign="left";
+    c.fillText(r.mapTitle+"   ·   А — "+d.n1+"     Б — "+d.n2,28,38,W-56);
+  }
   App.taskWork({
-    disc: "nav", discName: "Навигация и лоция", id: "nav-lr8", order: 8, key: "nav-lr8", file: "ЛР8_ДБК_гномоническая_карта",
-    no: "ЛР 8", short: "ЛР №8", eyebrow: "Навигация и лоция · Лабораторная работа №8", title: "Расчёты дуги большого круга с использованием карты в гномонической проекции",
-    desc: "Табл. 8.1, варианты 1–26 (карты 95012 и 96012): промежуточные точки через 10°, D ортодромическое двумя способами, ИК₁ по первой хорде, схема гномонической карты.",
-    variants: 26, variantData: variantData, solve: solve, figs: figs, summary: false,
-    goal: "Учебная цель: получить навыки использования карт в гномонической проекции для выполнения расчётов при плавании по дуге большого круга. Учебно-методическое обеспечение: карты в гномонической проекции адм. № 95012 (Южная часть Тихого океана) и адм. № 96012 (Северная часть Тихого океана).",
-    hint: "Работа выполняется на гномонической карте; здесь те же величины рассчитаны по формулам сферической тригонометрии — сверьте их со снятыми с карты (расхождение в пределах точности снятия — несколько минут широты). Координаты — из табл. 8.1.",
-    sections: [{ title: "Маршрут", fields: [["n1", "Пункт отшествия", { wide: true }], ["p1", "φ₁"], ["l1", "λ₁"], ["n2", "Пункт пришествия", { wide: true }], ["p2", "φ₂"], ["l2", "λ₂"], ["chart", "Карта адм. №", { wide: true }]] }]
+    disc:"nav",discName:"Навигация и лоция",id:"nav-lr8",order:8,key:"nav-lr8",file:"ЛР8_Гномоническая_карта",
+    no:"ЛР 8",short:"ЛР №8",eyebrow:"Навигация и лоция · Лабораторная работа №8",title:"Расчёты дуги большого круга с использованием карты в гномонической проекции",
+    desc:"Прокладка ДБК, координаты через 10°, два определения расстояния и ИК первой хорды через 5°. Таблица 8.1, варианты 1–26.",
+    variants:26,variantData:variantData,solve:solve,summary:false,prepare:loadChart,
+    migrate:function(s){if(String(s.variant)==="20" && s.l2==="118°W" && !s.lr8Revision) s.l2="119°W";s.lr8Revision=1;return s;},
+    variantName:function(v){return v+" · "+V8[v][0]+" → "+V8[v][3];},
+    figs:{gn:{caption:"Прокладка дуги большого круга",draw:draw}},
+    hint:'<a href="m/nav-lab/065.jpg" target="_blank" rel="noopener">Задание, с. 66</a> · <a href="m/nav-lab/066.jpg" target="_blank" rel="noopener">Форма отчёта, с. 67</a> · <a href="m/nav-lab/067.jpg" target="_blank" rel="noopener">Варианты, с. 68</a>',
+    inputNote:'<details open><summary>Карты и порядок измерений</summary><p><a href="m/nav-gnomonic/95012.jpg" target="_blank">Карта № 95012 целиком</a> · <a href="m/nav-gnomonic/scales.jpg" target="_blank">Шкалы</a> · <a href="m/nav-gnomonic/nomogram.jpg" target="_blank">Курсовая номограмма</a> · <a href="m/nav-gnomonic/rules.jpg" target="_blank">Правила на карте</a></p><p>Соедините А и Б прямой. Отметьте пересечения с меридианами через 10° и отдельно точку через 5° от А. Опустите перпендикуляр из центра карты на АБ. Для первого измерения перенесите участки прямой на измерительный меридиан, для второго используйте экваториальную шкалу по правилам листа. Курс первой хорды снимите по курсовой номограмме.</p><p>Программа выводит расчётные значения для сверки. Свои отсчёты можно внести выше. Для вариантов 20–26 требуется северный лист № 96012.</p></details>',
+    sections:[{title:"Маршрут по табл. 8.1",fields:[["n1","Пункт отшествия",{wide:true}],["p1","Широта А"],["l1","Долгота А"],["n2","Пункт пришествия",{wide:true}],["p2","Широта Б"],["l2","Долгота Б"]]},
+      {title:"Отсчёты с бумажной карты (при наличии)",fields:[["d1","Первый способ",{num:true,unit:"миль"}],["d2","Второй способ",{num:true,unit:"миль"}],["ik","ИК первой хорды по номограмме",{num:true,unit:"°"}]]}]
   });
 })();
 
