@@ -8911,7 +8911,6 @@ var LR1Engine = (function () {
   "use strict";
   var L = window.NavLib, dm = L.dm, n360 = L.norm360, n180 = L.norm180, R = Math.PI / 180;
   var f = function (x, n) { return App.f(x, n).replace(/^-/, "−"); };
-  /* Опечатки полушарий в табл. 7.1 исправлены: Комодоро-Ривадавия, Сан-Франциско (W), Блафф-Харбор (E), Икике (W), о. Уэйк 166°38′E */
   var P = {
     "пр. Провиденс": ["25°40′N", "77°00′W"], "пр. Гибралтар": ["35°55′N", "5°35′W"], "Ресифи": ["8°04′S", "34°53′W"], "Доброй Надежды": ["34°21′S", "18°30′E"],
     "Пуэнт-Нуар": ["4°46′S", "11°50′E"], "Комодоро-Ривадавия": ["45°50′S", "67°30′W"], "Порт Стэнли": ["51°42′S", "57°50′W"], "Луанда": ["8°50′S", "13°20′E"],
@@ -8948,6 +8947,28 @@ var LR1Engine = (function () {
   function variantData(v) {
     var x = V[v] || V[1], a = P[x[0]], b = P[x[1]];
     return { variant: String(v), n1: x[0], p1: a[0], l1: a[1], n2: x[1], p2: b[0], l2: b[1], S: 200, step: 10 };
+  }
+  // Печатные долготы табл. 7.1 в строках, где расчётный справочник отличается.
+  var printedLongitude = {
+    "Комодоро-Ривадавия": "67°30′E", "Сан-Франциско": "122°33′E", "о. Уэйк": "66°38′E",
+    "Блафф-Харбор": "168°20′W", "Икике": "70°10′E", "Панама": "79°31′E"
+  };
+  function coordinateNotes(d) {
+    var original = variantData(d.variant), notes = [];
+    [1, 2].forEach(function (i) {
+      var name = original["n" + i];
+      ["p", "l"].forEach(function (key) {
+        var field = key + i, isLon = key === "l";
+        var printed = isLon && printedLongitude[name] || original[field];
+        var used = L.parseAng(d[field]), format = isLon ? lon : lat;
+        if (Math.abs(used - L.parseAng(printed)) > 1e-8) {
+          notes.push("Изменение исходных данных. " + (i === 1 ? "Пункт отхода" : "Пункт прихода") +
+            " (" + name + "), " + (isLon ? "долгота" : "широта") + " по табл. 7.1 — " +
+            format(L.parseAng(printed)) + ", в расчёте — " + format(used) + ".");
+        }
+      });
+    });
+    return notes;
   }
   function vec(p, l) { return [Math.cos(p * R) * Math.cos(l * R), Math.cos(p * R) * Math.sin(l * R), Math.sin(p * R)]; }
   function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
@@ -8991,7 +9012,7 @@ var LR1Engine = (function () {
     if (Math.abs(delta - 180) < 1e-9) return invalid("При разности долгот 180° дуга проходит через полюс либо пункты диаметрально противоположны. Построение по промежуточным меридианам неприменимо.");
     var g = gc(d), st = [], dlName = g.dl >= 0 ? "E" : "W", dpName = g.dp >= 0 ? "N" : "S";
     var rh = (g.rmp >= 0 ? "N" : "S") + f(g.K4, 2) + "°" + dlName;
-    st.push({ no: 1, title: "Расстояние по локсодромии Sл", given: d.n1 + " (φ₁ = " + lat(g.p1) + ", λ₁ = " + lon(g.l1) + ") → " + d.n2 + " (φ₂ = " + lat(g.p2) + ", λ₂ = " + lon(g.l2) + ")",
+    st.push({ no: 1, title: "Расстояние по локсодромии Sл", paras: coordinateNotes(d), given: d.n1 + " (φ₁ = " + lat(g.p1) + ", λ₁ = " + lon(g.l1) + ") → " + d.n2 + " (φ₂ = " + lat(g.p2) + ", λ₂ = " + lon(g.l2) + ")",
       lines: ["Δφ = φ₂ − φ₁ = " + dm(Math.abs(g.dp), "", 1) + " к" + dpName + " = " + f(Math.abs(g.dp * 60), 1) + "′;   Δλ = λ₂ − λ₁ = " + dm(Math.abs(g.dl), "", 1) + " к" + dlName + " = " + f(Math.abs(g.dl * 60), 1) + "′",
         "МЧ₁ = " + (g.mp1 >= 0 ? "+" : "−") + f(Math.abs(g.mp1), 1) + ";  МЧ₂ = " + (g.mp2 >= 0 ? "+" : "−") + f(Math.abs(g.mp2), 1) + ";  РМЧ = МЧ₂ − МЧ₁ = " + (g.rmp >= 0 ? "+" : "−") + f(Math.abs(g.rmp), 1) + "  (7.6)",
         "tg K = Δλ′ / РМЧ = " + f(Math.abs(g.dl * 60), 1) + " / " + f(Math.abs(g.rmp), 1) + " → K = " + rh + " = " + ang(g.Kl),
@@ -9008,36 +9029,33 @@ var LR1Engine = (function () {
         "ψ = S / 120 · tg φ₁ · sin Kн = " + f(g.S, 0) + " / 120 · tg " + (g.p1 < 0 ? "(−" + dm(-g.p1, "", 1) + ")" : dm(g.p1, "", 1)) + " · sin " + f(g.KhC, 1) + "° = " + (g.psi >= 0 ? "+" : "−") + f(Math.abs(g.psi), 2) + "°  (7.10), S = " + f(g.S, 0) + " миль",
         "ИК = Kн + ψ = " + f(g.KhC, 1) + "° " + (g.psi >= 0 ? "+ " : "− ") + f(Math.abs(g.psi), 2) + "° = " + ang(g.IK, 1) + "  (7.9)"],
       answer: "Kн = " + ang(g.KhC, 1) + ", ψ = " + (g.psi >= 0 ? "+" : "−") + f(Math.abs(g.psi), 2) + "°, ИК = " + ang(g.IK, 1) });
-    st.push({ no: 4, title: "Параметры ДБК и координаты вертекса", figs: ["circle"],
-      lines: ["Для определения узла (7.11) запишем уравнение большого круга: tg φ = A·sin λ + B·cos λ. Коэффициенты определяются подстановкой координат М₁ и М₂.",
-        "A = (tg φ₂·cos λ₁ − tg φ₁·cos λ₂) / sin Δλ,   B = (tg φ₁·sin λ₂ − tg φ₂·sin λ₁) / sin Δλ.",
-        "В восходящем узле φ = 0. Долгота λ₀ = atan2(−B, A) = " + lon(g.l0),
+    st.push({ no: 4, title: "Параметры ДБК и координаты вертекса",
+      lines: ["Долгота пересечения ДБК с экватором λ₀ = " + lon(g.l0),
         "ctg K₀ = tg φ₁ · cosec(λ₁ − λ₀)  (7.12)  →  K₀ = " + ang(g.K0),
         "φV = 90° − K₀ = " + lat(g.pV) + ";   λV = λ₀ ± 90° = " + lon(g.lV) + "  (7.1)"],
       answer: "λ₀ = " + lon(g.l0) + ", K₀ = " + ang(g.K0) + ", вертекс φV = " + lat(g.pV) + ", λV = " + lon(g.lV) });
     if (Math.abs(g.dl) < 1e-9) {
       st[3].lines = ["ДБК проходит по меридиану " + lon(g.l1) + ". Обе вершины большого круга находятся на полюсах."];
       st[3].answer = "К₀ = 0°, вершины 90° N и 90° S. Долгота полюса не определена.";
-      st[3].figs = [];
     } else if (g.inc < 1e-7) {
       st[3].lines = ["Дуга лежит на экваторе. Все её точки имеют широту 0°."];
       st[3].answer = "К₀ = 90°. Отдельный вертекс и узел выделить нельзя.";
-      st[3].figs = [];
-    } else {
-      st[3].after = ["Второй узел находится на долготе " + lon(n180(g.l0 + 180)) + ". " +
-        (g.onArc ? "Указанный вертекс лежит между М₁ и М₂." : "Указанный вертекс находится на продолжении дуги.")];
     }
+    var half = Math.ceil(g.pts.length / 2);
+    var pointRows = g.pts.slice(0, half).map(function (p, i) {
+      var q = g.pts[i + half];
+      return [lon(p[0]), lat(p[1]), q ? lon(q[0]) : "", q ? lat(q[1]) : ""];
+    });
     st.push({ no: 5, title: "Координаты промежуточных точек ДБК (через " + g.step + "° по долготе)",
       lines: ["tg φi = ctg K₀ · sin(λi − λ₀)  (7.13)"],
-      tables: [{ headers: ["№", "Долгота λi", "Широта φi", "От М₁ по долготе, мм"], rows: g.pts.map(function (p, i) { return [i === 0 ? "M₁" : i === g.pts.length - 1 ? "M₂" : String(i), lon(p[0]), lat(p[1]), f(2 * Math.abs(n180(p[0] - g.l1)), 1)]; }), widths: [1.5, 4.8, 4.8, 4.8] }],
-      answer: (g.pts.length - 2) + " промежуточных точек" });
+      tables: [{ headers: ["Долгота", "Широта", "Долгота", "Широта"], rows: pointRows, widths: [4, 4, 4, 4] }] });
     var lo = g.south, hi = g.northEdge;
     var rows = [], acc = 0, prev = null;
     for (var ph = lo; ; ph = Math.min(hi, (Math.floor(ph / 5 + 1e-8) + 1) * 5)) { var m = L.MP(ph), r = prev === null ? 0 : m - prev, mm = r * 20 / 600; acc += prev === null ? 0 : Math.round(mm); rows.push([dm(ph, "lat", 0).replace(",0", ""), f(m, 1), f(r, 1), f(r / 60, 2), prev === null ? "0" : f(Math.round(mm), 0), f(acc, 0)]); prev = m; if (ph >= hi) break; }
     st.push({ no: 6, title: "Построение макета карты меркаторской проекции", figs: ["mk"],
       paras: ["Масштаб по долготе: 10° = 20 мм. Положение каждого меридиана отсчитывается от λ₁ = " + lon(g.l1) + " по 2 мм за градус. Ширина маршрута " + f(Math.abs(g.dl) * 2, 1) + " мм. Каждая следующая параллель отстоит от предыдущей на РМЧ в выбранном масштабе: мм = РМЧ(′) · 20 / 600."],
       lines: [], tables: [{ headers: ["Широта", "МЧ (′)", "РМЧ (′)", "РМЧ (°)", "РМЧ (мм)", "L (мм)"], rows: rows, widths: [2.5, 2.6, 2.6, 2.4, 2.6, 2.4] }],
-      after: ["L — расстояние (мм) от нижней кромки макета до соответствующей параллели. На макет наносятся промежуточные точки, через них проводится кривая ДБК; для сравнения показана локсодромия (прямая на меркаторской карте)."] });
+      after: ["L — расстояние (мм) от нижней кромки макета до соответствующей параллели."] });
     return { steps: st, g: g };
   }
   function chartFrame(cv, LK, d, title, height) {
@@ -9072,7 +9090,7 @@ var LR1Engine = (function () {
       (Math.abs(v) < 1e-8 || Math.abs(v) === 180 ? "" : axis === "lat" ? (v > 0 ? "N" : "S") : (v > 0 ? "E" : "W"));
   }
   function drawMap(cv, LK, d, result) {
-    var g = result.g, c = chartFrame(cv, LK, d, "Маршрут в проекции Меркатора", 820);
+    var g = result.g, c = chartFrame(cv, LK, d, "Дуга большого круга в проекции Меркатора", 690);
     var end = g.l1 + g.dl, west = Math.min(g.l1, end), east = Math.max(g.l1, end);
     if (east - west < 2) { west -= 1; east += 1; }
     var bottomMP = L.MP(g.south), topMP = L.MP(g.northEdge);
@@ -9083,10 +9101,11 @@ var LR1Engine = (function () {
     function Y(v) { return bottom - (L.MP(v) - bottomMP) * scale; }
     c.fillStyle = "#f4f8f9"; c.fillRect(left, bottom - height, width, height);
     c.fillStyle = "#304c5a"; c.font = "24px " + LK.font; c.textAlign = "center";
-    var interval = Math.max(g.step, Math.ceil(95 / (scale * 60 * g.step)) * g.step);
-    for (var lx = Math.ceil(west / interval) * interval; lx <= east + 1e-8; lx += interval) {
+    var labelInterval = Math.max(1, Math.ceil(95 / (scale * 60 * g.step)));
+    for (var k = Math.ceil(west / g.step); k * g.step <= east + 1e-8; k++) {
+      var lx = k * g.step;
       strokeLine(c, X(lx), bottom, X(lx), bottom - height, "#bdcdd1", 1.6);
-      c.fillText(degreeLabel(n180(lx), "lon"), X(lx), bottom + 35);
+      if (k % labelInterval === 0) c.fillText(degreeLabel(n180(lx), "lon"), X(lx), bottom + 35);
     }
     c.textAlign = "right";
     var lastLabel = Infinity;
@@ -9095,8 +9114,6 @@ var LR1Engine = (function () {
       if (lastLabel - Y(ph) >= 26) { c.fillText(degreeLabel(ph, "lat"), left - 10, Y(ph) + 7); lastLabel = Y(ph); }
       if (ph >= g.northEdge) break;
     }
-    c.setLineDash([13, 9]);
-    strokeLine(c, X(g.l1), Y(g.p1), X(end), Y(g.p2), "#99532e", 4); c.setLineDash([]);
     if (Math.abs(g.dl) > 1e-9) trace(c, X, Y, g.phiAt, g.l1, end, "#006c73", 5);
     else strokeLine(c, X(g.l1), Y(g.p1), X(end), Y(g.p2), "#006c73", 5);
     g.pts.forEach(function (p) {
@@ -9105,48 +9122,9 @@ var LR1Engine = (function () {
     c.textAlign = "center"; c.font = "bold 23px " + LK.font; c.fillStyle = "#16364b";
     c.fillText("М₁", X(g.l1) - 19 * g.dir, Y(g.p1) - 13);
     c.fillText("М₂", X(end) + 19 * g.dir, Y(g.p2) - 13);
-    if (g.onArc && g.inc > 1e-7 && Math.abs(g.dl) > 1e-9) {
-      var vx = X(g.l1 + n180(g.lV - g.l1)), vy = Y(g.pV);
-      dot(c, vx, vy, 7, "#925321");
-      c.fillStyle = "#70431e"; c.fillText("V", vx, vy + (g.pV > 0 ? -13 : 26));
-    }
-    strokeLine(c, 56, 726, 117, 726, "#006c73", 5);
-    c.textAlign = "left"; c.font = "25px " + LK.font; c.fillStyle = "#16364b";
-    c.fillText("ДБК  " + f(g.D, 1) + " миль", 132, 734);
-    c.setLineDash([13, 9]); strokeLine(c, 533, 726, 594, 726, "#99532e", 4); c.setLineDash([]);
-    c.fillText("Локсодромия  " + f(g.Sl, 1) + " миль", 612, 734);
-    c.fillText("Выигрыш  " + f(g.dSp, 2) + " %", 1090, 734);
-    c.fillText("Промежуточные точки через " + f(g.step, g.step % 1 ? 1 : 0) + "° долготы. При ручной прокладке 10° долготы = 20 мм.", 56, 787);
-  }
-  function drawCircle(cv, LK, d, result) {
-    var g = result.g, c = chartFrame(cv, LK, d, "Узлы и вертексы большого круга", 640);
-    var mid = g.l1 + g.dl / 2, west = mid - 180, east = mid + 180;
-    var bound = Math.max(20, Math.ceil(g.inc / 10) * 10);
-    function X(l) { return 112 + (l - west) * 3.45; }
-    function Y(p) { return 345 - p / bound * 150; }
-    c.font = "24px " + LK.font; c.textAlign = "center"; c.fillStyle = "#304c5a";
-    for (var l = Math.ceil(west / 45) * 45; l <= east; l += 45) {
-      strokeLine(c, X(l), 171, X(l), 511, "#d6e0e2", 1);
-      c.fillText(degreeLabel(n180(l), "lon"), X(l), 550);
-    }
-    [bound, 0, -bound].forEach(function (p) {
-      strokeLine(c, 112, Y(p), 1354, Y(p), p ? "#d6e0e2" : "#879ca1", p ? 1 : 2);
-      c.textAlign = "right"; c.fillText(degreeLabel(p, "lat"), 101, Y(p) + 8);
-    });
-    trace(c, X, Y, g.phiAt, west, east, "#8a9da5", 3);
-    trace(c, X, Y, g.phiAt, g.l1, g.l1 + g.dl, "#006c73", 7);
-    c.textAlign = "center";
-    [[g.l0, 0, "λ₀"], [g.l0 + 180, 0, "λ₀ + 180°"], [g.l0 + 90, g.inc, "V север"], [g.l0 - 90, -g.inc, "V юг"]].forEach(function (p) {
-      var x = X(mid + n180(p[0] - mid)), y = Y(p[1]);
-      dot(c, x, y, 7, "#925321"); c.fillStyle = "#70431e"; c.fillText(p[2], x, y - 14);
-    });
-    dot(c, X(g.l1), Y(g.p1), 8, "#16364b"); dot(c, X(g.l1 + g.dl), Y(g.p2), 8, "#16364b");
-    c.textAlign = "left"; c.fillStyle = "#16364b";
-    c.fillText("По горизонтали — долгота, по вертикали — широта. Цветом выделен участок М₁–М₂.", 56, 608);
   }
   var figs = {
-    mk: { caption: "Макет меркаторской карты перехода", draw: drawMap },
-    circle: { caption: "Широта большого круга в зависимости от долготы", draw: drawCircle }
+    mk: { caption: "Макет меркаторской карты перехода", draw: drawMap }
   };
 
   App.taskWork({
@@ -9155,10 +9133,9 @@ var LR1Engine = (function () {
     titleTopic: "Расчёт параметров и элементов дуги большого круга и координат промежуточных точек по заданному маршруту (домашняя работа)",
     desc: "Табл. 7.1, варианты 1–70: Sл, Dорт, ΔS %, Kн, ψ, ИК, λ₀, K₀, вертекс, промежуточные точки через 10°, макет меркаторской карты с ДБК.",
     variantName: function (v) { return v + " · " + V[v][0] + " → " + V[v][1]; },
-    variants: 70, variantData: variantData, solve: solve, figs: figs,
-    goal: "Учебная цель: приобрести навыки расчёта исходных параметров, определения элементов дуги большого круга для заданных координат пунктов выхода и прихода; выполнить анализ целесообразности использования дуги большого круга и, построив макет карты меркаторской проекции для заданного района, нанести кривую ортодромии по рассчитанным промежуточным координатам.",
+    variants: 70, variantData: variantData, solve: solve, figs: figs, summary: false,
     hint: 'Маршруты — табл. 7.1. Для домашней работы выберите вариант: шаг 10°, первый участок 200 миль. <a href="m/nav-lab.pdf#page=54" target="_blank" rel="noopener">Методичка, с. 55–65</a>.',
-    inputNote: '<details><summary>Расхождения с печатным заданием</summary><p>В координатах использованы географические долготы: Комодоро-Ривадавия 67°30′ W, Сан-Франциско 122°33′ W, Уэйк 166°38′ E, Блафф-Харбор 168°20′ E, Икике 70°10′ W, Вальпараисо 71°37′ W. Для буквального расчёта по строке таблицы координаты можно изменить.</p><p>В примере на с. 59 при K₀ = 38,72° широта вертекса по (7.1) равна примерно 51°17′ N. Это согласуется с таблицей точек на с. 60.</p></details>',
+    inputNote: '<details><summary>Координаты по варианту</summary><p>При расхождении с табл. 7.1 в отчёте указываются обе координаты. Для расчёта по печатной таблице можно ввести её значения.</p></details>',
     sections: [{ title: "Маршрут", fields: [["n1", "Пункт отхода M₁", { wide: true }], ["p1", "φ₁"], ["l1", "λ₁"], ["n2", "Пункт прихода M₂", { wide: true }], ["p2", "φ₂"], ["l2", "λ₂"],
       ["S", "Длина первого участка (хорды) S", { num: true, unit: "миль" }], ["step", "Шаг промежуточных точек", { num: true, unit: "°" }]] }]
   });
