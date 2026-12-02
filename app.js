@@ -768,11 +768,14 @@ var App = (function () {
       if (!S.res) solve();
       var r = S.res, t = root.querySelector("#tw-result"), LK = App.look(S.data.look).plan, lkNo = parseInt(S.data.look, 10) || 1;
       var figsUsed = [];
-      r.steps.forEach(function (s) { (s.figs || []).forEach(function (id) { if (figsUsed.indexOf(id) < 0) figsUsed.push(id); }); });
+      r.steps.forEach(function (s) { if (!s.inlineFigs) (s.figs || []).forEach(function (id) { if (figsUsed.indexOf(id) < 0) figsUsed.push(id); }); });
+      function figure(id) {
+        return "<h2>" + rich(cfg.figs[id].caption) + '</h2><div class="plate"><canvas data-fig="' + id + '"></canvas></div>';
+      }
       t.innerHTML = (r.warn && r.warn.length ? r.warn.map(function (w) { return '<p class="note warn">' + rich(w) + "</p>"; }).join("") : "") +
         '<div class="tscroll"><table class="data"><thead><tr><th>№</th><th class="l">Задача</th><th class="l">Ответ</th></tr></thead><tbody>' +
         r.steps.filter(function (s) { return s.answer; }).map(function (s) { return "<tr><td>" + s.no + '</td><td class="l">' + rich(s.title) + '</td><td class="l"><b>' + rich(s.answer) + "</b></td></tr>"; }).join("") + "</tbody></table></div>" +
-        figsUsed.map(function (id) { return "<h2>" + rich(cfg.figs[id].caption) + '</h2><div class="plate"><canvas data-fig="' + id + '"></canvas></div>'; }).join("") +
+        figsUsed.map(figure).join("") +
         "<h2>Подробное решение</h2>" + r.steps.map(function (s) {
           return '<section class="blk"><h2>' + rich(s.noLabel === undefined ? "Задача " + s.no + ". " : s.noLabel) + rich(s.title) + "</h2>" + (s.given ? '<p class="small">Дано: ' + rich(s.given) + "</p>" : "") +
             (s.paras || []).map(function (l) { return "<p>" + rich(l) + "</p>"; }).join("") +
@@ -780,7 +783,8 @@ var App = (function () {
             (s.tables || []).map(function (tb) { return (tb.title ? '<p class="small"><b>' + rich(tb.title) + "</b></p>" : "") + '<div class="tscroll"><table class="data"><thead><tr>' + tb.headers.map(function (h) { return "<th>" + rich(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
               tb.rows.map(function (rw) { if (rw && rw.span !== undefined) return '<tr><td class="l" colspan="' + tb.headers.length + '"><b>' + rich(rw.span) + "</b></td></tr>"; return "<tr>" + rw.map(function (v, i) { return "<td" + (i && !tb.wrap ? "" : ' class="l"') + ">" + (rw.bold ? "<b>" + rich(v) + "</b>" : rich(v)) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>"; }).join("") +
             (s.after || []).map(function (l) { return "<p>" + rich(l) + "</p>"; }).join("") +
-            (s.answer ? "<p><b>" + rich(s.answerLabel || "Ответ") + ": " + rich(s.answer) + "</b></p>" : "") + "</section>";
+            (s.answer ? "<p><b>" + rich(s.answerLabel || "Ответ") + ": " + rich(s.answer) + "</b></p>" : "") +
+            (s.inlineFigs ? (s.figs || []).map(figure).join("") : "") + "</section>";
         }).join("");
       canv = {};
       t.querySelectorAll("canvas[data-fig]").forEach(function (c) {
@@ -854,7 +858,7 @@ var App = (function () {
       titleExtra: function () { return !S.data ? "" : cfg.varText ? cfg.varText(S.data) : nVar.length > 1 ? "Вариант " + S.data.variant : ""; },
       render: cfg.prepare ? function (main) {
         var loading = el("div", { class: "mode-hint" });
-        loading.textContent = "Загрузка карты…";
+        loading.textContent = cfg.prepareLabel || "Загрузка карты…";
         main.appendChild(loading);
         cfg.prepare().then(function () {
           if (loading.parentNode !== main) return;
@@ -13939,6 +13943,59 @@ var TUS = (function () {
       widths: [1.1, 1.8, 1.3, 1.3, 1.5, 1.1, 1.6, 1.2, 1.2, 1.3, 1.2], size: 8.5 };
   }
 
+  function notebook(c) {
+    if (c.Gr !== 3 || c.R !== 8 || c.N !== 3 || c.DW0 !== 6800 || Math.abs(c.h0 - 0.7) > 1e-8 || Math.abs(c.rho - 1.015) > 1e-8 || Math.abs(c.eta - 0.56) > 1e-8) return null;
+    var d0 = 6.5, mx0 = 50000, x = 4, ix = c.ix;
+    var readings = [{ V: 1950, dn: 6.9, dk: 7.25, da: 7.0 }, { V: 2200, dn: 6.95, dk: 7.4, da: 7.1 }];
+    readings.forEach(function (r) {
+      r.P = c.rho * c.eta * r.V;
+      r.DW = c.DW0 + r.P;
+      r.Mx = mx0 + r.P * x;
+    });
+    var last = readings[1], q = c.t0.q;
+    var stages = [0.3, 0.5, 1].map(function (part) {
+      var P = part * last.P, Z = comp(c.N, levelOf(c.N, P / c.rho)).Z;
+      var hp = P / (c.D0 + P) * (d0 + P / (200 * q) - c.h0 - Z);
+      var fs = -c.eta * c.rho * ix / (c.D0 + P);
+      return { P: P, Z: Z, hp: hp, fs: fs, h: c.h0 + hp + fs };
+    });
+    var a = stages[2], dm = (last.dn + last.dk) / 2, df = last.dn - last.dk;
+    var writtenHm = -0.909, writtenFs = -0.1956, writtenH = c.h0 + writtenHm + writtenFs;
+    var lines = [
+      "Условие",
+      "DW_{0} = 4000·(1 + 0,1·Гр) + 200·R, h_{0} = 0,50 + 0,025·R",
+      "ρ_{0} = 1 + 0,005·Гр, η = 0,8 − 0,03·R, θ_{0} = 0°, Df_{0} = 0 м",
+      "N = INT(1 + 0,25·R) при R = 1…17, N = INT(9 − (1 + 0,25·R)) при R = 18…30",
+      "Найти d_{ср.а}, d_{н.а}, d_{к.а}, Df_{а}, h_{а} = h_{0} + δh_{m} + δh_{сп}.",
+      "δh_{m} = m/(Δ_{0} + m)·(d_{0} + m/(200·q) − h_{0} − Z), δh_{сп} = −ρ_{0}·i_{x}/(Δ_{0} + m)",
+      "Решение",
+      "DW_{0} = 4000·(1 + 0,1·3) + 200·8 = 6800 т, h_{0} = 0,50 + 0,025·8 = 0,70 м",
+      "ρ_{0} = 1 + 0,005·3 = 1,015 т/м³, η = 0,8 − 0,03·8 = 0,56, N = INT(1 + 0,25·8) = 3",
+      "d_{н0} = d_{к0} ≈ 6,50 м, M_{x0} ≈ 50 000 т·м, X ≈ 4 м"
+    ];
+    readings.forEach(function (r, i) {
+      var k = i + 1, prev = i ? readings[i - 1].da : d0;
+      lines.push(k + "-е приближение, V_{" + k + "о} ≈ " + f(r.V, 0) + " м³",
+        "m_{" + k + "} = 1,015·0,56·" + f(r.V, 0) + " = " + f(r.P, 2) + " т, DW_{" + k + "} = 6800 + " + f(r.P, 2) + " = " + f(r.DW, 2) + " т",
+        "M_{x" + k + "} = 50 000 + " + f(r.P, 2) + "·4 = " + f(r.Mx, 2) + " т·м",
+        "d_{н" + k + "} ≈ " + f(r.dn, 2) + " м, d_{к" + k + "} ≈ " + f(r.dk, 2) + " м, d_{а" + k + "} ≈ " + f(r.da, 1) + " м",
+        "δd_{а" + k + "} = (" + f(r.da, 1) + " − " + f(prev, 1) + ")/" + f(prev, 1) + "·100 % ≈ " + f(pc(r.da, prev), 1) + (i ? " % < 5 %" : " % > 5 %"));
+    });
+    lines.push("d_{ср.а} = (6,95 + 7,40)/2 = " + f(dm, 3) + " м, Df_{а} = 6,95 − 7,40 = " + f(df, 2) + " м (на корму)",
+      "i_{x} = l·B³/12 = 21,3·20,6³/12 ≈ " + f(ix, 0) + " м⁴",
+      "По тетради q ≈ 21,5 т/см, Z = 7 м, δh_{m} = " + f(writtenHm, 3) + " м, δh_{сп} = " + f(writtenFs, 4) + " м",
+      "h_{а} = 0,70 − 0,909 − 0,1956 = " + f(writtenH, 4) + " м",
+      "Ответ по тетради",
+      "d_{ср.а} = " + f(dm, 3) + " м, d_{н.а} ≈ 6,95 м, d_{к.а} ≈ 7,40 м, Df_{а} = " + f(df, 2) + " м, h_{а} = " + f(writtenH, 4) + " м");
+    return { stage: { A: stages[0], B: stages[1], C: a }, writtenH: writtenH, step: {
+      noLabel: "", title: "Сноска. Решение по тетради",
+      given: "Группа 3, вариант 8. Осадки и объёмы — по отсчётам в тетради.",
+      lines: lines,
+      after: ["Сверка с пособием в одну ступень. При водоизмещении Δ₀ = 12 200 т, аппликате центра тяжести воды Z ≈ " + f(a.Z, 2) + " м и поправке с η = 0,56 получаем hа ≈ " + f(a.h, 3) + " м."],
+      figs: ["notebook-sch", "notebook-dia", "notebook-h"], inlineFigs: true
+    } };
+  }
+
   function steps(d, c) {
     var s = [], M = c.M, H = c.H, R = c.R, Gr = c.Gr;
     var byD = !isFinite(nm(d.DWx)), byH = !isFinite(nm(d.hx)), byR = !isFinite(nm(d.rx)), byE = !isFinite(nm(d.ex)), byN = !isFinite(nm(d.Nx));
@@ -14156,8 +14213,9 @@ var TUS = (function () {
     items.forEach(function (t, i) { txt(g, t, 40 + (i % 2) * 730, ly + Math.floor(i / 2) * 22, { s: 14, a: "left", c: i === 0 ? "#111" : i === items.length - 1 ? BL : OR, w: i === items.length - 1 ? "700" : "400" }); });
   }
   /* графики h = f(P), δhp = f(P), δhсп = f(P) */
-  function drawH(cvs, c) {
+  function drawH(cvs, c, notebookPlot) {
     var W = 1400, Hh = 760, g = cv(cvs, W, Hh), S = c.S, box = [130, 70, 1050, 560];
+    var correctionLabel = notebookPlot ? "δhm" : "δhp";
     var P = [0, S.A.P, S.B.P, S.C.P], h = [c.h0, S.A.h, S.B.h, S.C.h], hp = [0, S.A.hp, S.B.hp, S.C.hp], fs = [0, S.A.fs, S.B.fs, S.C.fs];
     var all = h.concat(hp, fs), ymin = Math.min.apply(null, all), ymax = Math.max.apply(null, all), st = niceStep(ymax - ymin || 1, 8);
     ymin = Math.floor(ymin / st - 0.5) * st; ymax = Math.ceil(ymax / st + 0.5) * st;
@@ -14165,14 +14223,41 @@ var TUS = (function () {
     var A = G.axes(g, box, [0, xmax, xst, 0], [ymin, ymax, st, dec], ["P, т", "h, δh, м"]);
     [[h, BL, "h — метацентрическая высота", []], [hp, GR, "δhp — поправка от приёма влившейся воды", [10, 6]], [fs, RD, "δhсп — поправка от свободной поверхности", [4, 5]]].forEach(function (q, k) {
       line(g, P.map(function (x, i) { return [A.px(x), A.py(q[0][i])]; }), { c: q[1], w: 3, dash: q[3] });
-      P.forEach(function (x, i) { dot(g, A.px(x), A.py(q[0][i]), 5.5, q[1]); if (i) txt(g, f(q[0][i], 3), A.px(x) + 8, A.py(q[0][i]) + (k === 0 ? -14 : 17), { s: 14, w: "700", c: q[1], a: "left" }); });
+      P.forEach(function (x, i) { dot(g, A.px(x), A.py(q[0][i]), 5.5, q[1]); if (i || (notebookPlot && k === 0)) txt(g, f(q[0][i], 3), A.px(x) + 8, A.py(q[0][i]) + (k === 0 ? -14 : 17), { s: 14, w: "700", c: q[1], a: "left" }); });
       line(g, [[box[0] + box[2] + 20, 120 + k * 40], [box[0] + box[2] + 60, 120 + k * 40]], { c: q[1], w: 3, dash: q[3] });
     });
-    txt(g, "h", box[0] + box[2] + 70, 120, { s: 16, w: "700", c: BL, a: "left" }); txt(g, "δhp", box[0] + box[2] + 70, 160, { s: 16, w: "700", c: GR, a: "left" }); txt(g, "δhсп", box[0] + box[2] + 70, 200, { s: 16, w: "700", c: RD, a: "left" });
-    ["30 %", "50 %", "100 %"].forEach(function (t, i) { line(g, [[A.px(P[i + 1]), box[1]], [A.px(P[i + 1]), box[1] + box[3]]], { c: "#bbb", w: 1, dash: [3, 5] }); txt(g, t, A.px(P[i + 1]), box[1] - 10, { s: 14, c: "#555" }); });
+    txt(g, "h", box[0] + box[2] + 70, 120, { s: 16, w: "700", c: BL, a: "left" }); txt(g, correctionLabel, box[0] + box[2] + 70, 160, { s: 16, w: "700", c: GR, a: "left" }); txt(g, "δhсп", box[0] + box[2] + 70, 200, { s: 16, w: "700", c: RD, a: "left" });
+    ["30 %", "50 %", "100 %"].forEach(function (t, i) { line(g, [[A.px(P[i + 1]), box[1]], [A.px(P[i + 1]), box[1] + box[3]]], { c: "#bbb", w: 1, dash: [3, 5] }); txt(g, notebookPlot ? t + " · " + f(P[i + 1], 2) + " т" : t, A.px(P[i + 1]), box[1] - 10, { s: 14, c: "#555" }); });
+    if (notebookPlot) {
+      var X = A.px(S.C.P), Y = A.py(notebookPlot.writtenH);
+      line(g, [[X - 7, Y], [X, Y - 7], [X + 7, Y], [X, Y + 7]], { close: true, c: PU, w: 2, fill: "#fff" });
+      txt(g, "hа по тетради = " + f(notebookPlot.writtenH, 4) + " м", X - 14, Y, { s: 15, w: "700", c: PU, a: "right" });
+    }
     var ly = Hh - 40;
-    txt(g, "h — метацентрическая высота;  δhp — поправка от приёма влившейся воды;  δhсп — поправка от свободной поверхности воды в отсеке", W / 2, ly, { s: 15, c: "#333" });
-    txt(g, "Изменение начальной остойчивости в процессе затопления трюма № " + c.N, W / 2, 30, { s: 19, w: "700" });
+    txt(g, "h — метацентрическая высота, " + correctionLabel + " — поправка от приёма воды, δhсп — поправка от свободной поверхности", W / 2, ly, { s: 15, c: "#333" });
+    txt(g, notebookPlot ? "Трюм № 3. Проверка метацентрической высоты по пособию в одну ступень" : "Изменение начальной остойчивости в процессе затопления трюма № " + c.N, W / 2, 30, { s: 19, w: "700" });
+  }
+
+  var notebookFigures = {};
+  function loadNotebookFigures() {
+    return Promise.all(["sch", "dia"].map(function (id) {
+      if (notebookFigures[id]) return;
+      return new Promise(function (resolve) {
+        var image = new Image();
+        image.onload = function () { notebookFigures[id] = image; resolve(); };
+        image.onerror = function () { resolve(); };
+        image.src = "m/tus4-pr3/" + id + "-gr3-r8.png";
+      });
+    }));
+  }
+  function drawNotebookFigure(cvs, id) {
+    var image = notebookFigures[id];
+    if (image) {
+      cv(cvs, image.naturalWidth, image.naturalHeight).drawImage(image, 0, 0);
+      cvs._cm = 24;
+    } else {
+      txt(cv(cvs, 900, 110), "Не удалось загрузить рисунок. Обновите страницу.", 450, 55, { s: 20 });
+    }
   }
 
   var VARS = []; for (var i = 1; i <= 30; i++) VARS.push(String(i));
@@ -14195,11 +14280,20 @@ var TUS = (function () {
         ["Исходные данные", "DW0 = " + f(c.DW0, 0) + " т;  h0 = " + f(c.h0, 3) + " м;  ρ0 = " + f(c.rho, 3) + " т/м³;  η = " + f(c.eta, 2) + ";  затоплен трюм № " + c.N]].forEach(function (p) { U.para([{ t: p[0] + ": ", bold: true }, String(p[1] || "—")], { after: 1 }); });
       U.para("", { after: 4 });
     },
-    solve: function (d) { var c = calc(d); var st = steps(d, c); st.forEach(function (x) { x.lines = x.lines || []; x.paras = x.paras || []; }); return { steps: st, warn: c.warn, c: c }; },
+    solve: function (d) {
+      var c = calc(d), st = steps(d, c), note = notebook(c);
+      if (note) st.push(note.step);
+      st.forEach(function (x) { x.lines = x.lines || []; x.paras = x.paras || []; });
+      return { steps: st, warn: c.warn, c: c, notebook: note };
+    },
+    prepare: loadNotebookFigures, prepareLabel: "Загрузка рисунков…",
     figs: {
       dia: { caption: "Диаграмма осадок носом и кормой: исходное состояние и приближения", draw: function (cvs, pl, d, r) { drawDia(cvs, r.c); } },
       sch: { caption: "Схема судна: исходная ватерлиния W0L0, ватерлинии приближений и аварийная ватерлиния WаLа", draw: function (cvs, pl, d, r) { drawSch(cvs, r.c); } },
-      hst: { caption: "Графики h = f(P), δhp = f(P), δhсп = f(P)", draw: function (cvs, pl, d, r) { if (r.c.S) drawH(cvs, r.c); } } },
+      hst: { caption: "Графики h = f(P), δhp = f(P), δhсп = f(P)", draw: function (cvs, pl, d, r) { if (r.c.S) drawH(cvs, r.c); } },
+      "notebook-sch": { caption: "Схема помещений. Ватерлинии и отметки в трюме № 3", draw: function (cvs) { drawNotebookFigure(cvs, "sch"); } },
+      "notebook-dia": { caption: "Диаграмма осадок. Исходная точка и два приближения", draw: function (cvs) { drawNotebookFigure(cvs, "dia"); } },
+      "notebook-h": { caption: "Метацентрическая высота и поправки. Сверка с ответом из тетради", draw: function (cvs, pl, d, r) { drawH(cvs, { N: r.c.N, h0: r.c.h0, S: r.notebook.stage }, r.notebook); } } },
     _test: { calc: calc, comp: comp, dia: dia, HOLD: HOLD },
     summary: false });
 })();
