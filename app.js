@@ -728,7 +728,8 @@ var App = (function () {
       if (pb) pb.addEventListener("click", function () {
         if (!S.res) showResult();
         Object.keys(canv).forEach(function (id, i) {
-          setTimeout(function () { canv[id].toBlob(function (b) { App.saveFile((cfg.file || cfg.id) + "_" + id + "_вар" + S.data.variant + ".png", b); }); }, i * 1200);
+          var figure = canv[id], name = (cfg.file || cfg.id) + "_" + id + "_вар" + S.data.variant + ".png";
+          setTimeout(function () { figure.toBlob(function (b) { App.saveFile(name, b); }); }, i * 1200);
         });
       });
       var lb = App.lookButton(function () { return S.data; }, function () { save(); S.doc = null; showResult(); });
@@ -773,7 +774,7 @@ var App = (function () {
       root.querySelectorAll("#tw-input [data-k]").forEach(function (inp) { if (inp !== document.activeElement && S.data[inp.dataset.k] !== undefined && inp.value !== String(S.data[inp.dataset.k])) inp.value = S.data[inp.dataset.k]; });
     }
     var timer;
-    function recompute() { clearTimeout(timer); timer = setTimeout(function () { solve(); S.doc = null; showResult(); }, 250); }
+    function recompute() { clearTimeout(timer); S.res = null; S.doc = null; timer = setTimeout(function () { showResult(); }, 250); }
     function solve() {
       try { S.res = cfg.solve(S.data); } catch (e) { S.res = { steps: [], warn: ["Ошибка расчёта: " + e.message + ". Проверьте вводные данные."] }; }
     }
@@ -877,12 +878,19 @@ var App = (function () {
       titleExtra: function () { return !S.data ? "" : cfg.varText ? cfg.varText(S.data) : nVar.length > 1 ? "Вариант " + S.data.variant : ""; },
       render: cfg.prepare ? function (main) {
         var loading = el("div", { class: "mode-hint" });
-        loading.textContent = "Загрузка карты…";
+        loading.textContent = cfg.prepareLabel || "Загрузка карты…";
         main.appendChild(loading);
-        cfg.prepare().then(function () {
+        function prepare() { cfg.prepare().then(function () {
           if (loading.parentNode !== main) return;
           main.removeChild(loading); render(main);
-        });
+        }, function () {
+          if (loading.parentNode !== main) return;
+          loading.textContent = "Не удалось загрузить исходные материалы. ";
+          var retry = el("button", { type: "button" }); retry.textContent = "Повторить";
+          retry.onclick = function () { loading.textContent = cfg.prepareLabel || "Загрузка карты…"; prepare(); };
+          loading.appendChild(retry);
+        }); }
+        prepare();
       } : render, _test: { solve: cfg.solve, variantData: cfg.variantData }
     });
   };
@@ -13891,10 +13899,10 @@ var TUS = (function () {
     if (!(eta > 0 && eta <= 1)) { warn.push("Коэффициент проницаемости η = " + f(eta, 2) + " вне (0; 1] (формула методички 0,8 − 0,03·R при R ≥ 27 даёт η ≤ 0). Задайте η вручную; в расчёте принято η = " + f(Math.min(1, Math.max(0.1, eta)), 2) + "."); eta = Math.min(1, Math.max(0.1, eta)); }
     if (!(rho > 0.99 && rho < 1.05)) warn.push("Плотность ρ0 = " + f(rho, 3) + " т/м³ необычна — проверьте.");
     var H = HOLD[N], t0 = d0f(DW0, rho), d0 = t0.d0, Mx0 = mxEven(DW0, rho), D00 = dia(DW0, Mx0, rho);
-    if (t0.out) warn.push("DW0 = " + f(DW0, 0) + " т вне табл. 3.1 (0…14 000 т) — значения взяты по краю таблицы.");
+    if (t0.out) warn.push("DW0 = " + f(DW0, 0) + " т вне табл. 3.1 (0…14 000 т). Расчёт использует линейную экстраполяцию.");
     var M = approx(N, DW0, Mx0, rho, eta, d0, 2, 6);
     if (!M.ok) warn.push("За 6 приближений расхождение уровней не стало меньше 5 % (δ = " + f(M.last.dl, 1) + " %) — результат приближённый.");
-    M.rows.forEach(function (r) { if (r.C.over) warn.push("Уровень воды " + f(r.lev, 2) + " м выше верхней палубы (≈ " + f(DECK, 1) + " м) — палуба входит в воду, схема методички неприменима; объём взят до палубы."); if (r.D.out) warn.push("DW = " + f(r.DW, 0) + " т (приведённый к ρ = 1,025 — " + f(r.D.s, 0) + " т) вне диаграммы осадок — значения по краю."); });
+    M.rows.forEach(function (r) { if (r.C.over) warn.push("Уровень воды " + f(r.lev, 2) + " м выше верхней палубы (≈ " + f(DECK, 1) + " м) — палуба входит в воду, схема методички неприменима; объём взят до палубы."); if (r.D.out) warn.push("DW* = " + f(r.D.s, 0) + " т вне табл. 3.1. Осадки получены экстраполяцией."); });
     if (M.P < 1e-6) warn.push("Уровень воды d0 = " + f(d0, 2) + " м ниже дна трюма № " + N + " (" + f(H.s[0][0], 2) + " м) — вода в отсек не поступает.");
 
     /* влияние исходного состояния: d0' = d0/2 */
@@ -14116,115 +14124,222 @@ var TUS = (function () {
   }
 
   /* ---------- рисунки ---------- */
-  var BL = "#1b6fb3", RD = "#c0392b", GR = "#0e9f6e", OR = "#d35400";
+  var BL = "#1b6fb3", RD = "#c0392b", GR = "#0e9f6e";
   function niceStep(r, n) { var s = r / n, p = Math.pow(10, Math.floor(Math.log10(s))), m = s / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
-  /* диаграмма осадок носом и кормой для ρ0 (линии dн = const, dк = const, ровный киль) с точками приближений */
-  function drawDia(cvs, c) {
-    var W = 1500, Hh = 1000, g = cv(cvs, W, Hh), rho = c.rho, box = [120, 70, 1180, 820];
-    var DWmax = (14000 + DP) * rho / RH - DP, pts = [{ DW: c.DW0, Mx: c.Mx0, t: "0" }].concat(c.M.rows.map(function (r) { return { DW: r.DW, Mx: r.Mx, t: String(r.k) }; }));
-    var mxs = pts.map(function (p) { return p.Mx; }), y0 = Math.min(-10000, Math.floor((Math.min.apply(null, mxs) - 8000) / 10000) * 10000), y1 = Math.max(70000, Math.ceil((Math.max.apply(null, mxs) + 8000) / 10000) * 10000);
-    var X = [0, Math.floor(DWmax / 1000) * 1000], px = function (x) { return box[0] + (x - X[0]) / (X[1] - X[0]) * box[2]; }, py = function (y) { return box[1] + box[3] - (y - y0) / (y1 - y0) * box[3]; };
-    g.save(); g.beginPath(); g.rect(box[0], box[1], box[2], box[3]); g.clip();
-    for (var x = 0; x <= X[1]; x += 1000) line(g, [[px(x), box[1]], [px(x), box[1] + box[3]]], { c: x % 2000 ? "#eef1f4" : "#d6dde3", w: 1 });
-    for (var y = y0; y <= y1; y += 5000) line(g, [[box[0], py(y)], [box[0] + box[2], py(y)]], { c: y % 10000 ? "#eef1f4" : "#d6dde3", w: 1 });
-    function mxAt(DW, dv, nose) { var s = dstar(DW, rho), dd = lerp(T31.dw, T31.d, s).v, md = lerp(T31.dw, T31.md, s).v, cc = lerp(T31.dw, T31.c, s).v, Df = 2 * (dv - dd) * (nose ? 1 : -1); return (Df + cc) * md - MXP; }
-    for (var v = 3; v <= 12.01; v += 0.5) [true, false].forEach(function (nose) {
-      var ps = []; for (var DW = 0; DW <= X[1] + 1; DW += 100) ps.push([px(DW), py(mxAt(DW, v, nose))]);
-      line(g, ps, { c: nose ? "rgba(27,111,179,0.55)" : "rgba(192,57,43,0.55)", w: Math.abs(v - Math.round(v)) < 1e-6 ? 1.6 : 0.9, dash: nose ? [] : [8, 5] });
-    });
-    var ek = []; for (var DW2 = 0; DW2 <= X[1] + 1; DW2 += 100) ek.push([px(DW2), py(mxEven(DW2, rho))]); line(g, ek, { c: "#111", w: 2.4 });
-    g.restore();
-    /* подписи линий у краёв рамки */
-    for (v = 3; v <= 12.01; v += 1) [true, false].forEach(function (nose) {
-      var best = null;
-      for (var DW3 = X[1]; DW3 >= 0; DW3 -= 50) { var yy = py(mxAt(DW3, v, nose)); if (yy > box[1] + 12 && yy < box[1] + box[3] - 12) { best = [px(DW3), yy]; break; } }
-      if (best) txt(g, (nose ? "dн " : "dк ") + f(v, 0), best[0] - 6, best[1] + (nose ? -10 : 10), { s: 13, c: nose ? BL : RD, a: "right", w: "700" });
-    });
-    line(g, [[box[0], box[1]], [box[0] + box[2], box[1]], [box[0] + box[2], box[1] + box[3]], [box[0], box[1] + box[3]]], { c: "#555", w: 1.5, close: true });
-    for (x = 0; x <= X[1]; x += 2000) txt(g, f(x, 0), px(x), box[1] + box[3] + 18, { s: 15, c: "#333" });
-    for (y = y0; y <= y1; y += 10000) txt(g, f(y / 1000, 0), box[0] - 8, py(y), { s: 15, c: "#333", a: "right" });
-    txt(g, "DW, т (ρ0 = " + f(rho, 3) + " т/м³)", box[0] + box[2], box[1] + box[3] + 44, { s: 17, w: "700", a: "right" });
-    g.save(); g.translate(42, box[1] + box[3] / 2); g.rotate(-Math.PI / 2); txt(g, "Mx, тыс. т·м", 0, 0, { s: 17, w: "700" }); g.restore();
-    /* путь приближений */
-    for (var i = 0; i < pts.length; i++) {
-      var p = pts[i], X0 = px(p.DW), Y0 = py(p.Mx);
-      if (i) { var q = pts[0]; line(g, [[px(q.DW), py(q.Mx)], [X0, Y0]], { c: i === pts.length - 1 ? GR : "#888", w: i === pts.length - 1 ? 2.6 : 1.4, dash: i === pts.length - 1 ? [] : [6, 5] }); }
-    }
-    pts.forEach(function (p, i) {
-      var X0 = px(p.DW), Y0 = py(p.Mx), last = i === pts.length - 1;
-      dot(g, X0, Y0, last ? 8 : 6, i === 0 ? "#111" : last ? GR : OR);
-      txt(g, String(i), X0 + (i ? 10 : -10), Y0 + (i ? -12 - 4 * (i % 2) : 14), { s: 16, w: "700", a: i ? "left" : "right", c: i === 0 ? "#111" : last ? GR : OR });
-    });
-    var lx = box[0] + 14, lyy = box[1] + box[3] - 22 - 24 * (pts.length - 1);
-    g.save(); g.fillStyle = "rgba(255,255,255,0.92)"; g.fillRect(lx - 8, lyy - 18, 560, 24 * pts.length + 12); g.strokeStyle = "#999"; g.lineWidth = 1; g.strokeRect(lx - 8, lyy - 18, 560, 24 * pts.length + 12); g.restore();
-    pts.forEach(function (p, i) {
-      var r = i ? c.M.rows[i - 1] : null, last = i === pts.length - 1;
-      txt(g, i === 0 ? "0 — до повреждения: DW0 = " + f(p.DW, 0) + " т, Mx0 = " + f(p.Mx, 0) + " т·м, d0 = " + f(c.d0, 2) + " м" :
-        i + " — приближение " + i + ": DW = " + f(p.DW, 0) + " т, Mx = " + f(p.Mx, 0) + " т·м → dн = " + f(r.dn, 2) + ", dк = " + f(r.dk, 2) + " м", lx, lyy + 24 * i, { s: 15, w: last ? "700" : "400", a: "left", c: i === 0 ? "#111" : last ? GR : OR });
-    });
-    var ly = box[1] + box[3] + 74;
-    line(g, [[box[0], ly], [box[0] + 50, ly]], { c: BL, w: 1.6 }); txt(g, "осадка носом dн = const, м", box[0] + 60, ly, { s: 15, a: "left" });
-    line(g, [[box[0] + 330, ly], [box[0] + 380, ly]], { c: RD, w: 1.6, dash: [8, 5] }); txt(g, "осадка кормой dк = const, м", box[0] + 390, ly, { s: 15, a: "left" });
-    line(g, [[box[0] + 660, ly], [box[0] + 710, ly]], { c: "#111", w: 2.4 }); txt(g, "посадка на ровный киль", box[0] + 720, ly, { s: 15, a: "left" });
-    dot(g, box[0] + 950, ly, 6, OR); txt(g, "приближения", box[0] + 962, ly, { s: 15, a: "left" }); dot(g, box[0] + 1090, ly, 7, GR); txt(g, "конечная стадия", box[0] + 1102, ly, { s: 15, a: "left" });
-    txt(g, "Диаграмма осадок носом и кормой т/х «Новгород» (рис. 3.2 [1]), перестроенная для ρ0 = " + f(rho, 3) + " т/м³", W / 2, 32, { s: 19, w: "700" });
+  var scans = {};
+  function loadScans() {
+    return Promise.all(["novgorod-holds.jpg", "novgorod-drafts.jpg", "stability-table.png"].map(function (name) {
+      if (scans[name]) return scans[name];
+      return new Promise(function (resolve, reject) {
+        var img = new Image();
+        img.onload = function () { scans[name] = img; resolve(img); };
+        img.onerror = reject;
+        img.src = "m/tus4-pr3/" + name;
+      });
+    }));
   }
-  /* схема судна: трюмы и твиндеки, шкала объёмов затопленного отсека, ватерлинии W0L0 и приближений */
+  var PAPER_W = 1623, FINAL = "#ac2237", INITIAL = "#175399", VIOLET = "#6b4191";
+  function markColor(i, last) { return !i ? INITIAL : i === last ? FINAL : ["#a45900", "#007667", "#704997"][(i - 1) % 3]; }
+  function tag(g, s, x, y, color, size) {
+    size = size || 20;
+    g.font = "700 " + size + "px Arial";
+    var w = g.measureText(s).width + 14;
+    g.fillStyle = "#fff"; g.fillRect(x - w / 2, y - size / 2 - 4, w, size + 8);
+    g.strokeStyle = color; g.lineWidth = 1.4; g.strokeRect(x - w / 2, y - size / 2 - 4, w, size + 8);
+    txt(g, s, x, y, { s: size, w: "700", c: color });
+  }
+  function pin(g, p, color, radius) {
+    dot(g, p[0], p[1], radius + 1.6, "#fff"); dot(g, p[0], p[1], radius, color);
+  }
+  function noteRow(g, y, color, s) {
+    line(g, [[32, y], [72, y]], { c: color, w: 4 });
+    txt(g, s, 86, y, { s: 21, a: "left", c: color, w: "700" });
+  }
+  function plateTitle(g, c, title, width) {
+    txt(g, title + "   ·   Группа " + f(c.Gr, 0) + ", вариант " + f(c.R, 0) + "   ·   Трюм № " + c.N,
+      width / 2, 24, { s: 24, w: "700" });
+  }
+
   function drawSch(cvs, c) {
-    var W = 1500, Hh = 760, g = cv(cvs, W, Hh), sx = 8.0, sz = 34, X0 = 770, Zb = 600;
-    var px = function (x) { return X0 + x * sx; }, pz = function (z) { return Zb - z * sz; }, N = c.N, Hd = c.H, M = c.M;
-    txt(g, "Схема помещений т/х «Новгород» (стр. 227 [1]); затоплен трюм № " + N + " (вертикальный масштаб увеличен)", W / 2, 26, { s: 18, w: "700" });
-    /* контур корпуса (упрощённо): днище, оконечности, палуба, бак и полуют */
-    var hull = [[-74, 15.2], [-73, 9], [-70, 4.5], [-66, 1.2], [-60, 0], [62, 0], [66, 1.2], [69, 4.5], [72, 10], [74.5, 15.2]];
-    line(g, hull.map(function (p) { return [px(p[0]), pz(p[1])]; }), { w: 2.6 });
-    line(g, [[px(-74), pz(15.2)], [px(-58), pz(15.2)], [px(-58), pz(DECK)], [px(58), pz(DECK)], [px(58), pz(14.6)], [px(74.5), pz(15.2)]], { w: 2.2 });
-    line(g, [[px(-82), pz(0)], [px(82), pz(0)]], { c: "#555", w: 1.2 });
-    [1, 2, 3, 4, 5].forEach(function (n) {
-      var Hn = HOLD[n], b = Hn.s[0][0], tp = topOf(Hn.s), on = n === N, xm = px((Hn.x0 + Hn.x1) / 2);
-      line(g, [[px(Hn.x0), pz(b)], [px(Hn.x1), pz(b)], [px(Hn.x1), pz(DECK)], [px(Hn.x0), pz(DECK)]], { c: "#333", w: 1.5, close: true, fill: on ? "rgba(241,196,15,0.12)" : "rgba(0,0,0,0.02)" });
-      line(g, [[px(Hn.x0), pz(tp)], [px(Hn.x1), pz(tp)]], { c: "#333", w: 1.3 });
-      txt(g, "Трюм № " + n, xm, pz(b) - 16, { s: 14, w: on ? "700" : "400", c: on ? RD : "#444" });
-      txt(g, "Твиндек № " + n, xm, pz(DECK) + 14, { s: 12, c: "#666" });
-    });
-    var wl = function (x, r) { return r.dk + (0.5 + x / LPP) * (r.dn - r.dk); }, fin = M.last;
-    /* вода в отсеке в конечной стадии — до аварийной ватерлинии WаLа (отсек сообщается с забортом) */
+    var rows = c.M.rows, fin = c.M.last, last = rows.length, H = c.H;
+    var g = cv(cvs, PAPER_W, 952 + 34 * (last + 1));
+    cvs._cm = 24;
+    plateTitle(g, c, "Схема помещений т/х «Новгород»", PAPER_W);
+    g.save(); g.translate(0, 50); g.drawImage(scans["novgorod-holds.jpg"], 0, 0, PAPER_W, 836);
+    // Печатные КП и НП: x = −69 и +69 м. От основной плоскости до 18 м — 710 пикселей.
+    function px(x) { return 149 + (x + 69) * (1482 - 149) / 138; }
+    function py(z) { return 752 - z * 710 / 18; }
+    function wl(x) { return fin.dk + (0.5 + x / LPP) * (fin.dn - fin.dk); }
+    // Абсцисса печатной шкалы объёмов для выбранного трюма или твиндека.
+    function scaleAt(r) { return (r.C.tw ? [0, 1290, 1106, 861, 650, 268] : [0, 1283, 1101, 860, 655, 294])[c.N]; }
+    var xA = px(H.x0), xB = px(H.x1), xC = px(fin.X), floor = H.s[0][0];
     if (fin.P > 0) {
-      g.save(); g.beginPath(); g.rect(px(Hd.x0), pz(DECK), (Hd.x1 - Hd.x0) * sx, (DECK - Hd.s[0][0]) * sz); g.clip();
-      line(g, [[px(Hd.x0), pz(Hd.s[0][0])], [px(Hd.x1), pz(Hd.s[0][0])], [px(Hd.x1), pz(Math.min(DECK, wl(Hd.x1, fin)))], [px(Hd.x0), pz(Math.min(DECK, wl(Hd.x0, fin)))]], { close: true, fill: "rgba(27,111,179,0.30)", nostroke: true });
+      g.save(); g.beginPath(); g.rect(xA, py(DECK), xB - xA, py(floor) - py(DECK)); g.clip();
+      line(g, [[xA, py(floor)], [xB, py(floor)], [xB, py(wl(H.x1))], [xA, py(wl(H.x0))]], { fill: "rgba(0,120,168,0.15)", close: true, nostroke: true });
       g.restore();
     }
-    /* шкала объёмов затопленного отсека (трюм + твиндек) */
-    var xs = px(Hd.x1) - 12, ss = Hd.s.concat(Hd.tw.s.slice(1).map(function (p) { return [p[0], p[1] + Hd.V]; })).filter(function (p) { return p[0] <= DECK + 0.01; });
-    line(g, [[xs, pz(ss[0][0])], [xs, pz(ss[ss.length - 1][0])]], { c: "#222", w: 1.6 });
-    ss.forEach(function (p, i) { line(g, [[xs - 6, pz(p[0])], [xs, pz(p[0])]], { c: "#222", w: 1.3 }); if (i % 2 === 0 || i === ss.length - 1) txt(g, f(p[1], 0), xs - 9, pz(p[0]), { s: 11, c: "#333", a: "right" }); });
-    txt(g, "V, м³", xs, pz(ss[ss.length - 1][0]) - 12, { s: 12, w: "700", a: "right" });
-    /* шкала аппликат */
-    line(g, [[px(-80), pz(0)], [px(-80), pz(16)]], { c: "#333", w: 1.2 });
-    for (var z = 0; z <= 16; z += 1) { line(g, [[px(-80), pz(z)], [px(-80) + (z % 2 ? 5 : 9), pz(z)]], { w: 1.2 }); if (!(z % 2)) txt(g, String(z), px(-80) - 6, pz(z), { s: 13, a: "right", c: "#333" }); }
-    txt(g, "z, м", px(-80), pz(16) - 16, { s: 14, w: "700" });
-    /* перпендикуляры и мидель */
-    [[-69, "КП"], [0, "мидель"], [69, "НП"]].forEach(function (q) { line(g, [[px(q[0]), pz(-0.6)], [px(q[0]), pz(16)]], { c: "#888", w: 1, dash: [10, 4, 2, 4] }); txt(g, q[1], px(q[0]), pz(-1.2), { s: 13, c: "#555" }); });
-    /* ватерлинии: W0L0 — горизонталь через d0; приближения — по dк на КП и dн на НП */
-    line(g, [[px(-76), pz(c.d0)], [px(76), pz(c.d0)]], { c: "#111", w: 2, dash: [12, 6] }); txt(g, "W0L0", px(76) + 6, pz(c.d0) + 4, { s: 14, w: "700", a: "left" });
-    var tags = [];
-    M.rows.forEach(function (r, i) {
-      var last = i === M.rows.length - 1, col = last ? BL : OR;
-      line(g, [[px(-76), pz(wl(-76, r))], [px(76), pz(wl(76, r))]], { c: col, w: last ? 2.8 : 1.5, dash: last ? [] : [6, 5] });
-      dot(g, px(-69), pz(r.dk), 4, col); dot(g, px(69), pz(r.dn), 4, col);
-      tags.push([last ? "WаLа" : "W" + r.k + "L" + r.k, pz(wl(76, r)), col, last]);
+    line(g, [[px(-69), py(c.d0)], [px(69), py(c.d0)]], { c: INITIAL, w: 3, dash: [15, 7] });
+    rows.forEach(function (r) {
+      var color = markColor(r.k, last), isLast = r === fin;
+      line(g, [[px(-69), py(r.dk)], [px(69), py(r.dn)]], { c: color, w: isLast ? 3 : 2, dash: isLast ? [] : [8, 6] });
+      var scaleX = scaleAt(r);
+      line(g, [[scaleX - 18, py(r.lev)], [scaleX + 18, py(r.lev)]], { c: color, w: 3 });
+      pin(g, [scaleX, py(r.lev)], color, isLast ? 4 : 3);
     });
-    tags.sort(function (a, b) { return a[1] - b[1]; });
-    var yPrev = -1e9; tags.forEach(function (t) { var y = Math.max(t[1], yPrev + 16); yPrev = y; txt(g, t[0], px(76) + 6, y - 6, { s: 14, w: t[3] ? "700" : "400", c: t[2], a: "left" }); });
-    /* уровни воды в отсеке по приближениям — метки на левой стенке отсека */
-    M.rows.forEach(function (r) { var yy = pz(r.lev); line(g, [[px(Hd.x0) - 10, yy], [px(Hd.x0) + 22, yy]], { c: RD, w: 2.2 }); });
-    /* пояснения */
-    var ly = Zb + 62, items = ["W0L0 — исходная ватерлиния: d0 = " + f(c.d0, 2) + " м"].concat(M.rows.map(function (r, i) {
-      return (i === M.rows.length - 1 ? "WаLа (приближение " + r.k + ")" : "W" + r.k + "L" + r.k) + ": dн = " + f(r.dn, 2) + " м, dк = " + f(r.dk, 2) + " м; уровень в отсеке при расчёте z" + r.k + " = " + f(r.lev, 2) + " м → dа" + r.k + " = " + f(r.da, 2) + " м"; }));
-    items.forEach(function (t, i) { txt(g, t, 40 + (i % 2) * 730, ly + Math.floor(i / 2) * 22, { s: 14, a: "left", c: i === 0 ? "#111" : i === items.length - 1 ? BL : OR, w: i === items.length - 1 ? "700" : "400" }); });
+    [[-69, fin.dk, "dк"], [69, fin.dn, "dн"]].forEach(function (e) {
+      var x = px(e[0]), y = py(e[1]), tx = x + (e[0] < 0 ? 56 : -56);
+      line(g, [[x, y], [x, y - 43], [tx, y - 43]], { c: FINAL, w: 2 });
+      pin(g, [x, y], FINAL, 5); tag(g, e[2] + " = " + f(e[1], 2) + " м", tx, y - 47, FINAL);
+    });
+    line(g, [[xC, py(fin.da)], [xC, py(0)]], { c: VIOLET, w: 1.8, dash: [6, 6] });
+    tag(g, "X = " + f(fin.X, 1) + " м", xC, py(0) - 16, VIOLET, 18);
+    var sx = xC > 1050 ? xC - 169 : xC + 169, cy = py(fin.da);
+    line(g, [[xC, cy], [sx, cy - 83]], { c: FINAL, w: 2 }); pin(g, [xC, cy], FINAL, 5);
+    tag(g, "Трюм № " + c.N + "   dа = " + f(fin.da, 2) + " м", sx, cy - 89, FINAL);
+    var scaleX = scaleAt(fin);
+    var volX = xC + (xC > 1050 ? 135 : -135), volY = py(fin.lev) + 60;
+    line(g, [[scaleX, py(fin.lev)], [volX, volY]], { c: FINAL, w: 1.8 });
+    tag(g, "Vо = " + f(fin.V, 0) + " м³", volX, volY, FINAL, 18);
+    if (c.S) {
+      var zy = py(c.S.C.Z);
+      line(g, [[xC, zy], [sx, zy + 26]], { c: VIOLET, w: 2 }); pin(g, [xC, zy], VIOLET, 5);
+      tag(g, "Z воды = " + f(c.S.C.Z, 2) + " м", sx, zy + 27, VIOLET, 18);
+    }
+    g.restore();
+    noteRow(g, 910, INITIAL, "W₀L₀    До повреждения    dн = dк = " + f(c.d0, 2) + " м");
+    rows.forEach(function (r) {
+      noteRow(g, 910 + r.k * 34, markColor(r.k, last), (r === fin ? "WаLа" : "W" + r.k + "L" + r.k) + "    Приближение " + r.k +
+        "    dк = " + f(r.dk, 2) + " м    dн = " + f(r.dn, 2) + " м    z по шкале = " + f(r.lev, 3) + " м    Vо = " + f(r.V, 0) + " м³    dа = " + f(r.da, 3) + " м");
+    });
+    txt(g, "Шкалы x, z и объёмов — по схеме судна, с. 227 задачника. Цветом отмечены построения варианта.", 32, 955 + last * 34, { s: 18, a: "left" });
+  }
+
+  // Привязка к засечкам DW при ρ = 1,025 и Mx. Оба вектора учитывают наклон скана.
+  function paperPoint(dw, mx) {
+    var u = dw / 14000, v = (mx + 10000) / 70000;
+    return [168 + 1302 * u + 18 * v, 676 + 30 * u - 648 * v];
+  }
+  function momentAtDraft(dw, draft, bow) {
+    var d = lerp(T31.dw, T31.d, dw).v, md = lerp(T31.dw, T31.md, dw).v, cc = lerp(T31.dw, T31.c, dw).v;
+    return ((bow ? 2 : -2) * (draft - d) + cc) * md - MXP;
+  }
+  function draftCurve(from, to, draft, bow) {
+    // Расчёт в узлах таблицы 3.1 и в концах отмеченного интервала.
+    var ticks = [from].concat(T31.dw.filter(function (dw) { return dw > from && dw < to; }), [to]);
+    return ticks.map(function (dw) { return paperPoint(dw, momentAtDraft(dw, draft, bow)); });
+  }
+  function extendDiagram(g, left, right, bottom, top, labelMoments) {
+    var corners = [paperPoint(left, bottom), paperPoint(right, bottom), paperPoint(right, top), paperPoint(left, top)];
+    g.save(); g.beginPath(); corners.forEach(function (p, i) { if (i) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); }); g.closePath(); g.clip();
+    line(g, corners, { fill: "#f6f9fc", close: true, nostroke: true });
+    var dm = Math.max(10000, niceStep(top - bottom, 12)), dx = Math.max(1000, niceStep(right - left, 16));
+    for (var m = Math.ceil(bottom / dm) * dm; m <= top; m += dm) line(g, [paperPoint(left, m), paperPoint(right, m)], { c: "#9bacbd", w: 1 });
+    for (var dw = Math.ceil(left / dx) * dx; dw <= right; dw += dx) line(g, [paperPoint(dw, bottom), paperPoint(dw, top)], { c: "#bdcbd6", w: 1 });
+    for (var tenth = 0; tenth <= 190; tenth++) [true, false].forEach(function (bow) {
+      var major = tenth % 5 === 0;
+      line(g, draftCurve(left, right, tenth / 10, bow), { c: major ? "#586d80" : "#b5bfc7", w: major ? 1.4 : 0.85, dash: major && !bow ? [6, 3] : [] });
+    });
+    g.restore();
+    if (labelMoments) for (m = Math.ceil(bottom / dm) * dm; m <= top; m += dm) {
+      if (left === 0 && (m === 60000 || m === -10000)) continue;
+      var p = paperPoint(left, m);
+      tag(g, f(m, 0), p[0] - 50, p[1], "#475966", 16);
+    }
+  }
+
+  function drawDia(cvs, c) {
+    var pts = [{ k: 0, DW: c.DW0, Mx: c.Mx0, D: c.D00, dn: c.d0, dk: c.d0 }].concat(c.M.rows);
+    var last = pts.length - 1, fin = pts[last];
+    var plotted = pts.filter(function (p) { return isFinite(p.D.s) && isFinite(p.Mx); });
+    var weights = plotted.map(function (p) { return p.D.s; });
+    var left = Math.floor(Math.min.apply(null, [0].concat(weights)) / 1000) * 1000;
+    var right = Math.ceil(Math.max.apply(null, [14000].concat(weights)) / 1000) * 1000;
+    var moments = plotted.map(function (p) { return p.Mx; });
+    var top = Math.ceil(Math.max.apply(null, [60000].concat(moments)) / 10000) * 10000;
+    var bottom = Math.floor(Math.min.apply(null, [-10000].concat(moments)) / 10000) * 10000;
+    var upper = (top - 60000) * 648 / 70000, lower = (-10000 - bottom) * 648 / 70000;
+    var padLeft = -left * 1302 / 14000 + lower * 18 / 648, padRight = (right - 14000) * 1302 / 14000 + upper * 18 / 648;
+    var dwExtended = left < 0 || right > 14000, extraBottom = (right - 14000) * 30 / 14000;
+    upper += -left * 30 / 14000;
+    var sheetW = PAPER_W + padLeft + padRight, sheetH = upper + 891 + lower + extraBottom;
+    var scale = Math.min(1, 2000 / sheetW, 1600 / sheetH), width = Math.max(PAPER_W, Math.ceil(sheetW * scale));
+    var footer = Math.ceil(50 + sheetH * scale), g = cv(cvs, width, footer + 90 + 34 * pts.length);
+    cvs._cm = 24;
+    plateTitle(g, c, "Диаграмма осадок носом и кормой", width);
+    g.save(); g.translate((width - sheetW * scale) / 2, 50); g.scale(scale, scale); g.translate(padLeft, upper);
+    g.drawImage(scans["novgorod-drafts.jpg"], 0, 0, PAPER_W, 891);
+    if (top > 60000) extendDiagram(g, 0, 14000, 60000, top, left === 0);
+    if (bottom < -10000) {
+      // Перенос нижней части листа сохраняет родные шкалы DW под продолжением.
+      var img = scans["novgorod-drafts.jpg"];
+      g.save(); g.beginPath(); g.moveTo(0, paperPoint(0, -10000)[1] - 4);
+      g.lineTo(PAPER_W, paperPoint(14000, -10000)[1] + 4); g.lineTo(PAPER_W, 891 + lower); g.lineTo(0, 891 + lower); g.clip();
+      g.fillStyle = "#fff"; g.fillRect(0, 0, PAPER_W, 891 + lower); g.drawImage(img, 0, lower, PAPER_W, 891); g.restore();
+      extendDiagram(g, 0, 14000, bottom, -10000, left === 0);
+    }
+    if (left < 0) extendDiagram(g, left, 0, bottom, top, true);
+    if (right > 14000) extendDiagram(g, 14000, right, bottom, top, false);
+    if (dwExtended) {
+      var stepDW = Math.max(1000, niceStep(right - left, 16));
+      for (var dw = Math.ceil(left / stepDW) * stepDW; dw <= right; dw += stepDW) {
+        if (dw >= 0 && dw <= 14000) continue;
+        var tickDW = paperPoint(dw, bottom);
+        tag(g, f(dw, 0), tickDW[0], tickDW[1] + 19, "#475966", 16);
+      }
+    }
+    if (top > 60000 || bottom < -10000 || dwExtended) {
+      var at = paperPoint(top > 60000 || bottom < -10000 ? 2700 : right > 14000 ? (14000 + right) / 2 : left / 2,
+        top > 60000 ? top - 2300 : bottom < -10000 ? bottom + 2300 : top - 3500);
+      tag(g, dwExtended ? "Экстраполяция по табл. 3.1" : "Продолжение по табл. 3.1", at[0], at[1], "#475966", 17);
+    }
+    var density = (1.025 - c.rho) / 0.025, onStrip = c.rho >= 1 && c.rho <= 1.025;
+    plotted.forEach(function (p) {
+      var color = markColor(p.k, last), pos = paperPoint(p.D.s, p.Mx), foot = paperPoint(p.D.s, -10000);
+      var tick = p.D.out ? paperPoint(p.D.s, bottom) : [foot[0] - 1.6, foot[1] + lower + 39 + (onStrip ? 20 * density : 0)];
+      line(g, [paperPoint(left < 0 ? left : -400, p.Mx), pos, tick], { c: color, w: 1.7, dash: [9, 6] });
+      pin(g, tick, color, 3);
+      if (p === fin) {
+        var mxTick = paperPoint(left < 0 ? left : -400, p.Mx);
+        pin(g, mxTick, color, 4);
+        tag(g, f(p.Mx, 0), mxTick[0] - 49, mxTick[1], color, 17);
+        tag(g, (onStrip && !p.D.out ? "DW = " + f(p.DW, 0) : "DW* = " + f(p.D.s, 0)) + " т", tick[0], tick[1] + 47, color, 17);
+        line(g, [tick, [tick[0], tick[1] + 33]], { c: color, w: 1.8 });
+      }
+    });
+    if (plotted.indexOf(fin) >= 0) {
+      var s = fin.D.s, from = Math.max(left, s - 500), to = Math.min(right, s + 500);
+      [[true, fin.dn, "#006c67", "dн"], [false, fin.dk, VIOLET, "dк"]].forEach(function (q) {
+        var curve = draftCurve(from, to, q[1], q[0]), end = curve[curve.length - 1];
+        var bounds = [paperPoint(left, top), paperPoint(right, top), paperPoint(right, bottom), paperPoint(left, bottom)];
+        g.save(); g.beginPath(); bounds.forEach(function (p, i) { if (i) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); }); g.closePath(); g.clip();
+        line(g, curve, { c: q[2], w: 3.2 }); g.restore();
+        var labelY = Math.max(paperPoint(to, top)[1] + 16, Math.min(end[1] + (q[0] ? 13 : -13), paperPoint(to, bottom)[1] - 16));
+        tag(g, q[3] + " = " + f(q[1], 2) + " м", end[0] + 51, labelY, q[2], 17);
+      });
+    }
+    // Разнести подписи, даже если приближения ложатся в одну печатную точку.
+    var labels = plotted.map(function (p) { var xy = paperPoint(p.D.s, p.Mx); return { p: p, xy: xy, y: xy[1] - 20 }; });
+    labels.sort(function (a, b) { return a.y - b.y || b.p.k - a.p.k; });
+    var prevY = -Infinity;
+    labels.forEach(function (a) {
+      a.y = Math.max(a.y, prevY + 35, -upper + 19); prevY = a.y;
+      var color = markColor(a.p.k, last), x = a.xy[0] - 98;
+      line(g, [a.xy, [x + 13, a.y]], { c: color, w: 2 });
+      tag(g, String(a.p.k), x, a.y, color, 18);
+    });
+    plotted.forEach(function (p) { pin(g, paperPoint(p.D.s, p.Mx), markColor(p.k, last), p === fin ? 4 : 5.5); });
+    g.restore();
+    txt(g, "ρ₀ = " + f(c.rho, 3) + " т/м³. DW* — дедвейт на печатной шкале ρ = 1,025. Пунктир ведёт от шкал DW и Mx к точке.", 32, footer + 16, { s: 20, a: "left" });
+    pts.forEach(function (p) {
+      noteRow(g, footer + 51 + p.k * 34, markColor(p.k, last), p.k + "    " + (!p.k ? "До повреждения" : "Приближение " + p.k) +
+        "    DW = " + f(p.DW, 1) + " т    DW* = " + f(p.D.s, 1) + " т    Mx = " + f(p.Mx, 0) +
+        " т·м    dн = " + f(p.dn, 2) + " м    dк = " + f(p.dk, 2) + " м" + (p.D.out ? "    За табл. 3.1" : ""));
+    });
   }
   /* графики h = f(P), δhp = f(P), δhсп = f(P) */
   function drawH(cvs, c, shortPlot) {
-    var W = 1400, Hh = 760, g = cv(cvs, W, Hh), S = c.S, box = [130, 70, 1050, 560];
+    var W = 1400, g = cv(cvs, W, 1210), S = c.S, box = [130, 70, 1050, 560];
+    cvs._cm = 22;
     var correctionLabel = shortPlot ? "δhm" : "δhp";
     var P = [0, S.A.P, S.B.P, S.C.P], h = [c.h0, S.A.h, S.B.h, S.C.h], hp = [0, S.A.hp, S.B.hp, S.C.hp], fs = [0, S.A.fs, S.B.fs, S.C.fs];
     var all = h.concat(hp, fs), ymin = Math.min.apply(null, all), ymax = Math.max.apply(null, all), st = niceStep(ymax - ymin || 1, 8);
@@ -14238,9 +14353,20 @@ var TUS = (function () {
     });
     txt(g, "h", box[0] + box[2] + 70, 120, { s: 16, w: "700", c: BL, a: "left" }); txt(g, correctionLabel, box[0] + box[2] + 70, 160, { s: 16, w: "700", c: GR, a: "left" }); txt(g, "δhсп", box[0] + box[2] + 70, 200, { s: 16, w: "700", c: RD, a: "left" });
     ["30 %", "50 %", "100 %"].forEach(function (t, i) { line(g, [[A.px(P[i + 1]), box[1]], [A.px(P[i + 1]), box[1] + box[3]]], { c: "#bbb", w: 1, dash: [3, 5] }); txt(g, shortPlot ? t + " · " + f(P[i + 1], 2) + " т" : t, A.px(P[i + 1]), box[1] - 10, { s: 14, c: "#555" }); });
-    var ly = Hh - 40;
+    var ly = 700;
     txt(g, "h — метацентрическая высота, " + correctionLabel + " — поправка от приёма воды, δhсп — поправка от свободной поверхности", W / 2, ly, { s: 15, c: "#333" });
     txt(g, shortPlot ? "Трюм № " + c.N + ". Метацентрическая высота по тетради" : "Изменение начальной остойчивости в процессе затопления трюма № " + c.N, W / 2, 30, { s: 19, w: "700" });
+    // Таблица 1 на с. 16 пособия. Числа вписываются на место печатных обозначений.
+    g.save(); g.translate(80, 728); g.scale(1240 / 1452, 1240 / 1452);
+    g.drawImage(scans["stability-table.png"], 0, 0, 1452, 544);
+    var cols = [933, 1136, 1341], ys = [149, 227, 331, 459];
+    [S.A, S.B, S.C].forEach(function (stage, j) {
+      [stage.P, stage.h, stage.hp, stage.fs].forEach(function (value, i) {
+        g.fillStyle = "#fff"; g.fillRect(cols[j] - 94, ys[i] - 23, 188, 46);
+        txt(g, f(value, i ? 3 : 2), cols[j], ys[i], { s: 29, w: "700", c: ["#263747", BL, GR, RD][i] });
+      });
+    });
+    g.restore();
   }
 
   function variantData(v) { return { variant: v, fio: "", group: "", gr: "3", n: String(+v), date: "", DWx: "", hx: "", rx: "", ex: "", Nx: "", zmode: "m" }; }
@@ -14251,7 +14377,7 @@ var TUS = (function () {
     goal: "Цель: овладев методиками расчёта посадки по Информации об остойчивости, определить посадку судна в конечной стадии затопления при повреждении одного отсека, оценить влияние исходного состояния и проницаемости отсека, а также изменение начальной остойчивости в процессе затопления.",
     hint: "Вводные — по методичке: DW0 = 4000·(1 + 0,1·Gr) + 200·R; h0 = 0,50 + 0,025·R; ρ0 = 1 + 0,005·Gr; η = 0,8 − 0,03·R; N = INT(1 + 0,25·R) при R = 1…17, N = INT(9 − (1 + 0,25·R)) при R = 18…30 (Gr — номер группы, R — номер в списке). Любую величину можно задать вручную.",
     variants: VARS, defaultVariant: "8", variantLabel: "Номер в списке R", variantName: function (v) { return "R = " + v; },
-    variantData: variantData, shortLink: true,
+    variantData: variantData, shortLink: true, prepare: loadScans, prepareLabel: "Загрузка схемы и диаграммы…",
     keep: ["fio", "group", "gr", "date", "zmode"],
     varText: function (d) { var c = calc(d); return "Gr = " + f(c.Gr, 0) + ", R = " + f(c.R, 0) + ": DW0 = " + f(c.DW0, 0) + " т, трюм № " + c.N; },
     sections: [{ title: "Курсант", fields: [["fio", "ФИО курсанта", { wide: true }], ["group", "Учебная группа (для отчёта)"], ["gr", "Номер группы для расчёта (Gr)", { num: true }], ["n", "Номер в списке R", { num: true }], ["date", "Дата выполнения", { ph: "дд.мм.гггг" }]] },
