@@ -318,10 +318,11 @@ var App = (function () {
     var m = this.t.margins, mar = '<w:pgMar w:top="' + m[0] + '" w:right="' + m[1] + '" w:bottom="' + m[2] + '" w:left="' + m[3] + '" w:header="708" w:footer="708" w:gutter="0"/>';
     var hCm = widthCm * hPx / wPx, a4w = (16838 - m[1] - m[3]) / 567, a4h = (11906 - m[0] - m[2]) / 567 - 1.6;
     var big = widthCm > a4w || hCm > a4h, pw = big ? 23811 : 16838, ph = big ? 16838 : 11906;
-    this.body.push('<w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' + mar + '</w:sectPr></w:pPr></w:p>');
+    if (this.landscapeEnd !== this.body.length) this.body.push('<w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' + mar + '</w:sectPr></w:pPr></w:p>');
     this.image(png, wPx, hPx, widthCm, url);
     this.para(caption + (big ? " (лист А3, альбомная ориентация)" : ""), { align: "center", size: 10, after: 0 });
-    this.body.push('<w:p><w:pPr><w:sectPr><w:pgSz w:w="' + pw + '" w:h="' + ph + '" w:orient="landscape"/>' + mar + '</w:sectPr></w:pPr></w:p>');
+    this.landscapeSection = '<w:sectPr><w:pgSz w:w="' + pw + '" w:h="' + ph + '" w:orient="landscape"/>' + mar + '</w:sectPr>';
+    this.landscapeEnd = this.body.push('<w:p><w:pPr>' + this.landscapeSection + '</w:pPr></w:p>');
     return this;
   };
   Docx.prototype.pageBreak = function () { this.body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); this.html.push('<hr class="pb">'); return this; };
@@ -330,8 +331,10 @@ var App = (function () {
   };
   Docx.prototype.blob = function () {
     var ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
-    var doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ' + ns + "><w:body>" + this.body.join("") +
-      '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="' + this.t.margins[0] + '" w:right="' + this.t.margins[1] + '" w:bottom="' + this.t.margins[2] + '" w:left="' + this.t.margins[3] + '" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>';
+    var endsLandscape = this.landscapeEnd === this.body.length;
+    var lastSection = endsLandscape ? this.landscapeSection : '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="' + this.t.margins[0] + '" w:right="' + this.t.margins[1] + '" w:bottom="' + this.t.margins[2] + '" w:left="' + this.t.margins[3] + '" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>';
+    var doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ' + ns + "><w:body>" +
+      (endsLandscape ? this.body.slice(0, -1) : this.body).join("") + lastSection + '</w:body></w:document>';
     var styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
       '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="' + x(this.t.font.name) + '" w:hAnsi="' + x(this.t.font.name) + '" w:cs="' + x(this.t.font.name) + '" w:eastAsia="' + x(this.t.font.name) + '"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="ru-RU"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="80"/></w:pPr></w:pPrDefault></w:docDefaults>' +
       '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>';
