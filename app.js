@@ -841,13 +841,13 @@ var App = (function () {
       if (cfg.goal) D.text(cfg.goal, { after: 8 });
       if (cfg.intro) cfg.intro(D, S.data, r);
       r.steps.forEach(function (s) {
-        if (s === r.shortStep) D.pageBreak();
+        if (s === r.shortStep || s.newPage) D.pageBreak();
         D.head((s.noLabel === undefined ? "Задача " + s.no + ". " : s.noLabel) + s.title, { size: 13, before: 10, after: 4 });
         if (s.given) D.para([{ t: "Дано: ", bold: true }, s.given], { align: "just", after: 3 });
         (s.paras || []).forEach(function (t) { D.text(t); });
         s.lines.forEach(function (ln) { D.formula(ln); });
         (s.parts || []).forEach(function (p) { D.sub(p.title); p.lines.forEach(function (ln) { D.para(ln, { size: 11, after: 2 }); }); });
-        (s.tables || []).forEach(function (tb) { if (tb.title) D.sub(tb.title); D.table(tb.headers, tb.rows, { widths: tb.widths, size: tb.size || 9.5, boldLast: tb.boldLast }); });
+        (s.tables || []).forEach(function (tb) { if (tb.title) D.sub(tb.title); D.table(tb.headers, tb.rows, { widths: tb.widths, size: tb.size || 9.5, boldLast: tb.boldLast, lefts: tb.lefts }); });
         (s.after || []).forEach(function (t) { D.text(t); });
         if (s.answer) D.para([{ t: (s.answerLabel || "Ответ") + ": ", bold: true }, s.answer], { align: "just", after: 6 });
         (s.figs || []).forEach(function (id) {
@@ -17069,12 +17069,14 @@ var MIYUS = (function () {
     function X(p) { return ml + (p - x0) / (x1 - x0) * pw; } function Y(v) { return mt + (ymax - v) / (ymax - ymin) * ph; }
     /* сетка */
     c.strokeStyle = "#e3e3e3"; c.lineWidth = 1;
-    for (var p = x0; p <= x1 + 1e-9; p += xst) { c.beginPath(); c.moveTo(X(p), mt); c.lineTo(X(p), mt + ph); c.stroke(); }
+    var ticks = o.xticks || [];
+    if (!o.xticks) for (var p = x0; p <= x1 + 1e-9; p += xst) ticks.push(p);
+    ticks.forEach(function (tick) { c.beginPath(); c.moveTo(X(tick), mt); c.lineTo(X(tick), mt + ph); c.stroke(); });
     for (var v = ymin; v <= ymax + 1e-9; v += st) { c.beginPath(); c.moveTo(ml, Y(v)); c.lineTo(ml + pw, Y(v)); c.stroke(); }
     c.strokeStyle = ink; c.lineWidth = 2; c.strokeRect(ml, mt, pw, ph);
     c.lineWidth = 2.5; c.beginPath(); c.moveTo(ml, Y(0)); c.lineTo(ml + pw, Y(0)); c.stroke();
     c.font = "20px " + FONT; c.fillStyle = ink; c.textAlign = "center";
-    for (p = x0; p <= x1 + 1e-9; p += xst) c.fillText(g0(p), X(p), mt + ph + 30);
+    ticks.forEach(function (tick) { c.fillText(o.xformat ? o.xformat(tick) : g0(tick), X(tick), mt + ph + 30); });
     c.textAlign = "right"; var nd = st < 1 ? (st < 0.1 ? 2 : 1) : 0;
     for (v = ymin; v <= ymax + 1e-9; v += st) c.fillText(f(v, nd), ml - 12, Y(v) + 7);
     c.font = "600 24px " + FONT; c.textAlign = "center"; c.fillText(o.xlab || "φ, °", ml + pw / 2, H - 30);
@@ -18295,6 +18297,449 @@ var MIYUS = (function () {
     goal: "Цель: научиться определять сопротивление воды движению судна, учитывая форму корпуса судна.",
     figs: { r4: { caption: "График R = f(V) (уточнённый способ)", draw: drawR4 }, bars4: { caption: "Составляющие сопротивления воды", draw: drawBars4 } },
     solve: solve4s, report: report4
+  });
+
+  /* ЛР №7 — приложения 2, 8–10 (с. 58–63, 142–145 и 178–184). */
+  var PILOT_DATA = [
+    // Высота борта, надстройка, расстояния до носа и кормы, брутто и нетто (прил. 2, строки 25–28 и 7–8).
+    [12, 18, 43, 15, 11744, 5937], [13, 19, 120, 30, 15779, 6312], [14, 17, 120, 40, 21429, 9846],
+    [15, 14, 110, 30, 24135, 20482], [23, 17, 220, 60, 109575, 72320], [24, 16, 210, 70, 90575, 72320],
+    [11, 17, 25, 61, 9578, 7788], [15, 20, 110, 22, 19876, 15677], [15, 24, 120, 20, 24765, 21552],
+    [15, 14, 100, 30, 23657, 20482], [25, 25, 200, 30, 49998, 45678], [14, 16, 50, 20, 14355, 11555]
+  ];
+  var PILOT_ENGINE = ["Yanmar 2GM20", "AG9140", "RT-flex96C", "RR4500", "Diesel", "MAN P&W"];
+  var PILOT_RPM = [
+    // Строки 15–21 приложения 2, от СПХ до СМЗХ.
+    [149, 95, 45, 155, 122, 89, 38], [62, 41, 19, 62, 55, 38, 19], [67, 40, 23, 68, 49, 40, 25],
+    [102, 65, 32, 113, 70, 55, 48], [63, 41, 22, 60, 50, 35, 22], [61, 40, 20, 60, 53, 35, 22],
+    [120, 92, 44, 150, 102, 77, 40], [55, 40, 20, 65, 40, 25, 20], [65, 40, 28, 62, 50, 30, 27],
+    [102, 60, 52, 85, 63, 55, 45], [63, 41, 22, 60, 60, 41, 40], [61, 40, 19, 63, 53, 40, 19]
+  ];
+  var PASSAGE_ITEMS = [
+    ["Радиосвязь и доклады", "Согласовать каналы, позывные и точки докладов."],
+    ["Мостиковая вахта и готовность экипажа", "Распределить обязанности и назначить места готовности."],
+    ["Использование буксиров", "Уточнить число, места подачи и порядок работы буксиров."],
+    ["Швартовка или постановка на якорь", "Согласовать место, борт швартовки, порядок подачи концов или отдачи якоря."],
+    ["Ожидаемое движение судов", "Уточнить встречные суда, места расхождения и ограничения движения."],
+    ["Смена лоцмана при необходимости", "Согласовать точку, время и порядок передачи проводки."],
+    ["Кранцы", "Уточнить требования к размещению кранцев и их готовность."]
+  ];
+  var BRIDGE_ITEMS = [
+    ["Данные при прибытии на мостик", "Сообщить курс, скорость, режим двигателя и текущую осадку."],
+    ["Средства спасения и порядок на борту", "Показать доступные лоцману спасательные средства, пути выхода и пояснить правила на борту."],
+    ["План проводки", "Обсудить предложенный маршрут с лоцманом и согласовать его с капитаном."]
+  ];
+  var BRIDGE_MONITORING = [
+    ["Роли на мостике", "Распределить и подтвердить обязанности мостиковой команды на время проводки."],
+    ["Рабочий язык", "Согласовать язык связи между судном, лоцманом и берегом."],
+    ["Контроль движения и команд", "Капитан и вахтенный помощник контролируют движение судна и исполнение команд."],
+    ["Информация для машинного отделения и экипажа", "Регулярно сообщать о ходе проводки и предстоящих манёврах."],
+    ["Огни, флаги и знаки", "Проверить соответствие сигнализации обстановке и режиму судна."]
+  ];
+  var PILOT_EMBARK = [
+    ["Информирование капитана", "Доложить ожидаемое время посадки или высадки."],
+    ["Передача ETA или ETD", "Передать расчётное время лоцманской станции."],
+    ["Борт приёма или сдачи", "Согласовать борт с лоцманской службой."],
+    ["Готовность машины", "Заблаговременно предупредить машинное отделение о времени манёвра."],
+    ["Ответственный помощник", "Обеспечить его присутствие при установке трапа и передаче лоцмана."],
+    ["Связь с мостиком", "Проверить рабочий канал и связь с ответственным помощником."],
+    ["Средства защиты", "Проверить экипировку, в том числе страховку при монтаже."],
+    ["Осмотр трапа и креплений", "Осмотреть ступени, тетивы и судовые крепления. Упоминание подъёмника в учебном бланке относится к старой форме."],
+    ["Два поручных каната", "По просьбе лоцмана приготовить и надёжно закрепить два каната диаметром не менее 28 мм."],
+    ["Спасательный круг", "Подготовить круг с самозажигающимся огнём."],
+    ["Бросательный конец", "Подготовить бросательный конец у места приёма."],
+    ["Чистота палубы и трапа", "Убрать масло и другие скользкие загрязнения."],
+    ["Свободный выход на палубу", "Убрать препятствия в проходе от места приёма."],
+    ["Ручная рукоять", "Относится к механическому подъёмнику, в этой работе неприменимо."],
+    ["Воздушные шланги", "Проверить соединения, если они относятся к применяемому оборудованию."],
+    ["Подготовка на морозе", "Предотвратить обледенение трапа. Указание о сливе воды из привода относится к оборудованию старого бланка."],
+    ["Инструктаж команды", "Объяснить безопасный порядок установки трапа и передачи лоцмана."],
+    ["Чехлы и походные крепления", "Снять чехлы и крепления, предназначенные для хранения."],
+    ["Доступ к месту приёма", "Удалить лиц, не задействованных в операции."],
+    ["Конденсат в воздушной магистрали", "При наличии оборудования удалить воду из линии палубного воздуха."],
+    ["Высота трапа над водой", "Установить на высоту, согласованную с лоцманской службой."],
+    ["Крепление трапа", "Закрепить трап на рассчитанных прочных точках. Нижнее крепление согласовать с капитаном и лоцманом."],
+    ["Освещение", "Включить и проверить освещение трапа и места выхода."],
+    ["Проверка перед использованием", "Проверить установленный трап и его крепления до передачи лоцмана."],
+    ["Доклад мостиковой вахте", "Подтвердить готовность трапа и прочность крепления у палубы."]
+  ];
+  var PILOT_QUESTIONS = [
+    ["Какие флаги используют при проводке?", "G («Гольф») означает «Мне нужен лоцман», H («Хотэл») — «У меня на борту лоцман»."],
+    ["Какие сигналы подаёт лоцманское судно?", "При исполнении обязанностей на топе два круговых огня: верхний белый, нижний красный. На ходу добавляются бортовые и кормовой огни, на якоре — якорные огни или знак по правилу 30. В ограниченной видимости по правилу 35 лоцманское судно может дополнить обычный сигнал четырьмя короткими. С ходом относительно воды основной сигнал — один продолжительный, на ходу без хода относительно воды — два продолжительных, с интервалом не более двух минут. На якоре действует правило 35(g)."],
+    ["Какие требования предъявляются к лоцманскому трапу?", "Одна секция, надёжное крепление, маркировка и учёт. Трап должен доставать до воды при разных осадках, дифферентах и крене 15° на противоположный борт. При высоте от воды до места доступа более 9 м применяют комбинированную схему. Нужны свободный проход, освещение, расположение вдали от сливов, надзор ответственного лица и связь с мостиком."],
+    ["Как снять осадку по маркам?", "У носа, миделя и кормы снимают отсчёты с обоих бортов. По каждой паре берут полусумму показаний. Среднее по оконечностям dₙₖ = (dₙ + dₖ)/2, осадка на миделе dₘ получается из своей пары. Для учёта прогиба корпуса применяют среднюю из средних d = (dₙ + 6dₘ + dₖ)/8. При наличии смещения марок дополнительно вводят поправки к перпендикулярам."],
+    ["Какова предельная дистанция затемнения по носу?", "По СОЛАС V/22.1.1 принимают меньшее из двух значений: две наибольшие длины судна или 500 м. Критерий действует до 10° на каждый борт от направления прямо по носу."]
+  ];
+  function labVariantName(v) {
+    var ship = shipOf(v);
+    return "Экипаж " + ship.no + " — " + ship.name + " (" + ship.gr + " " + ship.no + ")";
+  }
+  function labVariantText(d) {
+    var ship = shipOf(d.variant);
+    return "Экипаж № " + ship.no + ", судно «" + ship.name + "»";
+  }
+  function labNumber(value) {
+    var normalized = String(value == null ? "" : value).trim().replace(/[−–]/g, "-");
+    return isNum(normalized) ? num(normalized) : NaN;
+  }
+  function methodLink(page, name) {
+    return '<a href="m/miyus-lab/' + String(page).padStart(3, "0") + '.jpg" target="_blank" rel="noopener">' + name + '</a>';
+  }
+  function vd7(v) {
+    var ship = shipOf(v), ttd = PILOT_DATA[ship.no - 1];
+    return { variant: String(ship.no), Lmax: ship.Lmax, d: ship.d, side: ttd[0], house: ttd[1], bow: ttd[2], stern: ttd[3],
+      call: "", flag: "", port: "", voyage: "", boarding: "", gear: "", remarks: "" };
+  }
+  function solve7(d) {
+    var ship = shipOf(d.variant), i = ship.no - 1, ttd = PILOT_DATA[i];
+    var Lmax = labNumber(d.Lmax), draft = labNumber(d.d), side = labNumber(d.side);
+    var house = labNumber(d.house), bow = labNumber(d.bow), stern = labNumber(d.stern);
+    if (![Lmax, draft, side, house, bow, stern].every(function (x) { return isFinite(x) && x > 0; }) || side <= draft) {
+      return { warn: ["Введите положительные размерения и осадку меньше высоты борта."], steps: [] };
+    }
+    var freeboard = side - draft, ballast = draft / 3, air = side + house - draft, airBallast = side + house - ballast;
+    var fore = bow * freeboard / house, aft = stern * freeboard / house, limit = Math.min(2 * Lmax, 500);
+    var comparison = f(fore, 2) + (fore <= limit ? " ≤ " : " > ") + f(limit, 2) + " м";
+    var result = fore <= limit ? "Продольная дистанция по носу укладывается в предел СОЛАС V/22.1.1" : "Продольная дистанция по носу превышает предел СОЛАС V/22.1.1";
+    function statusTable(title, items) {
+      return { title: title, headers: ["№", "Пункт", "Проверка", "Отметка"], widths: [0.8, 4.1, 10.1, 1.65], wrap: true, lefts: [1, 2],
+        rows: items.map(function (item, index) { return [String(index + 1), item[0], item[1], "☐"]; }) };
+    }
+    function given(value) { return String(value || "").trim() || "—"; }
+    var particulars = [
+      ["Vessel / Судно", ship.name], ["Call sign / Позывной", given(d.call)], ["Flag / Флаг", given(d.flag)],
+      ["Port / Voyage / Порт и рейс", given(d.port) + " / " + given(d.voyage)], ["Pilot boarding / Место, борт и время", given(d.boarding)],
+      ["Displacement / Водоизмещение", ship.disp + " т"], ["Deadweight / Дедвейт", ship.DW + " т"],
+      ["Gross / Net / Брутто и нетто", ttd[4] + " / " + ttd[5] + " р. т."],
+      ["Length OA / Lpp / Наибольшая длина и Lpp", f(Lmax, 1) + " / " + f(ship.Lpp, 1) + " м"], ["Breadth / Ширина", f(ship.B, 1) + " м"],
+      ["Draught Fwd / Mid / Aft / Осадка носом, на миделе и кормой", [draft, draft, draft].map(function (x) { return f(x, 2); }).join(" / ") + " м"],
+      ["Freeboard / Надводный борт в грузу", f(freeboard, 2) + " м"],
+      ["Air draught / Надводный габарит в грузу и в балласте", f(air, 2) + " / " + f(airBallast, 2) + " м"],
+      ["Engine / Главный двигатель", PILOT_ENGINE[i % 6] + ", " + NE[i] + " кВт"],
+      ["Propeller / Гребной винт", "ВФШ правого вращения"], ["Maximum rudder angle / Предельная перекладка руля", "40°"],
+      ["Anchors / Якоря", [1, 2, 5, 7, 8, 11].indexOf(ship.no) !== -1 ? "Holla" : "Матросова"],
+      ["Equipment status / Оборудование и неисправности", given(d.gear)],
+      ["Other important details / Дополнительные сведения", given(d.remarks)],
+      ["Master, pilot, date / Подписи и дата", "Капитан ______  Лоцман ______  Дата ______"]
+    ];
+    var speeds = ["Full ahead / ППХ", "Half ahead / СПХ", "Slow ahead / МПХ", "Dead slow ahead / СМПХ", "Full astern / ПЗХ",
+      "Half astern / СЗХ", "Slow astern / МЗХ", "Dead slow astern / СМЗХ"];
+    return { warn: [], geom: { bow: bow, stern: stern, fore: fore, aft: aft, freeboard: freeboard, house: house, draft: draft }, steps: [
+      { no: 1, noLabel: "1. ", title: "Лоцманская карточка и обмен сведениями",
+        paras: ["Цель работы — подготовить судовые документы и отработать проверку готовности к приёму лоцмана.",
+          "Посадка в грузу принята на ровный киль по осадке летней грузовой марки. Верх надстройки принят за верхнюю точку учебной модели. Поля, для которых в ТТД нет сведений, подлежат заполнению по судовым документам."],
+        lines: ["d в балласте = d / 3 = " + f(draft, 2) + " / 3 = " + f(ballast, 2) + " м.",
+          "Air Draft в грузу = " + f(side, 2) + " + " + f(house, 2) + " − " + f(draft, 2) + " = " + f(air, 2) + " м.",
+          "Air Draft в балласте = " + f(side, 2) + " + " + f(house, 2) + " − " + f(ballast, 2) + " = " + f(airBallast, 2) + " м."],
+        tables: [
+          { title: "Pilot Card / Master–Pilot Information Exchange", headers: ["Показатель", "Данные"], widths: [8.9, 7.7], wrap: true, rows: particulars },
+          { title: "Режимы главного двигателя", headers: ["Режим", "Обороты, об/мин", "Скорость в грузу, уз"], widths: [8, 4.1, 4.5],
+            rows: speeds.map(function (mode, index) { return [mode, String(index ? PILOT_RPM[i][index - 1] : N_PPX[i]), index === 0 ? f(V_MAX[i], 1) : "—"]; }) }
+        ], after: ["Карточку готовят в двух экземплярах. Подписанный капитаном экземпляр передают лоцману. Экземпляр с подписью лоцмана сохраняют на судне. При обмене уточняют фактические осадки, минимальную скорость управляемости, данные якорей и буксиров, ходовые ограничения и запас воды под килем."],
+        answer: "Air Draft в грузу " + f(air, 2) + " м, в балласте " + f(airBallast, 2) + " м." },
+      { no: 2, noLabel: "2. ", title: "Чек-листы приёма и сдачи лоцмана",
+        paras: ["В графу «Отметка» вносят результат проверки. Пустая клетка оставлена для учебного заполнения. Пункты, относящиеся к механическому подъёмнику из старого бланка, отмечают как неприменимые."],
+        lines: [], tables: [
+          statusTable("Pilotage Checklist — проверка лоцманской проводки", BRIDGE_ITEMS.concat(PASSAGE_ITEMS, [
+            ["Лоцманская карточка и плакат", "Передать карточку и показать таблицу маневренных элементов на мостике."]
+          ], BRIDGE_MONITORING)),
+          statusTable("Pilot Embark Disembark — посадка и высадка лоцмана", PILOT_EMBARK),
+          statusTable("Pilot arrived onboard — лоцман прибыл на борт", BRIDGE_ITEMS.concat(PASSAGE_ITEMS, [
+            ["Pilot Card и форма обмена капитан–лоцман", "Передать заполненные формы и оставить подписанную копию на судне."],
+            ["UKC и скоростное проседание", "Передать расчёты и сохранить подписанную копию, если сведения не вошли в карточку."],
+            ["Wheelhouse Poster", "Показать лоцману размещённую на мостике таблицу маневренных элементов."]
+          ], BRIDGE_MONITORING))
+        ] },
+      { no: 3, noLabel: "3. ", newPage: true, title: "Дистанции затемнения в полном грузу",
+        paras: ["Для схемы приложения 10 линия взгляда проходит через кромку корпуса у носа или кормы. Из подобия треугольников дистанция за оконечностью равна произведению расстояния от мостика до оконечности на высоту её кромки над водой, делённому на высоту мостика над кромкой. В учебной модели кромки находятся на высоте надводного борта и палубных препятствий нет."],
+        lines: ["h₁ = высота борта − осадка = " + f(side, 2) + " − " + f(draft, 2) + " = " + f(freeboard, 2) + " м.",
+          "h₂ = высота надстройки над палубой = " + f(house, 2) + " м.",
+          "Dнос = Lнос × h₁ / h₂ = " + f(bow, 2) + " × " + f(freeboard, 2) + " / " + f(house, 2) + " = " + f(fore, 2) + " м.",
+          "Dкорма = Lкорма × h₁ / h₂ = " + f(stern, 2) + " × " + f(freeboard, 2) + " / " + f(house, 2) + " = " + f(aft, 2) + " м.",
+          "Dдоп = min(2 × " + f(Lmax, 1) + " м, 500 м) = " + f(limit, 2) + " м."],
+        after: ["Вывод для заданной посадки. " + result + " (" + comparison + "). Кормовая дистанция приводится справочно. Предел 2L или 500 м относится к обзору по носу в пределах 10° на каждый борт. Ширину угловых секторов и обзор при других посадках проверяют отдельно."],
+        answer: "По носу " + f(fore, 2) + " м, по корме " + f(aft, 2) + " м.", figs: ["blind7"], inlineFigs: true },
+      { no: 4, noLabel: "4. ", title: "Контрольные вопросы", lines: [],
+        tables: [{ headers: ["Вопрос", "Ответ"], widths: [5.1, 11.55], wrap: true, lefts: [1], rows: PILOT_QUESTIONS }] },
+      { no: 5, noLabel: "", title: "Использованные источники", lines: [],
+        paras: ["Сливаев Б. Г. Теоретические и практические основы управления судном. Владивосток, 2027. С. 58–63, приложения 2, 8–10.",
+          "СОЛАС-74, глава V, правила 22 и 23. МППСС-72, правила 29, 30 и 35. Международный свод сигналов, однофлажные сигналы G и H."] }
+    ] };
+  }
+  function drawBlind7(cv, LK, d, r) {
+    var g = r.geom, W = cv.width = 1400, H = cv.height = 600, c = cv.getContext("2d");
+    var water = 390, ink = LK.ink || "#1b1b1b", scale = 1110 / (g.aft + g.stern + g.bow + g.fore);
+    var back = 145 + g.aft * scale, bridge = back + g.stern * scale, front = bridge + g.bow * scale;
+    var vert = 254 / (g.freeboard + g.house), deck = water - g.freeboard * vert, eye = deck - g.house * vert;
+    var keel = water + Math.min(g.draft * vert, 89), left = 145, right = 1255;
+    c.fillStyle = "#fff"; c.fillRect(0, 0, W, H);
+    c.strokeStyle = ink; c.lineWidth = 3; c.fillStyle = "#dce7f1"; c.beginPath();
+    c.moveTo(back, deck); c.lineTo(front, deck); c.lineTo(front - 25, keel - 20);
+    c.lineTo(front - 47, keel); c.lineTo(back + 37, keel); c.lineTo(back, water + 15); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = "#e7edf4"; c.fillRect(bridge - 17, eye, 34, deck - eye); c.strokeRect(bridge - 17, eye, 34, deck - eye);
+    c.strokeStyle = C1; c.lineWidth = 2; c.beginPath(); c.moveTo(55, water); c.lineTo(1345, water); c.stroke();
+    c.strokeStyle = ink; c.setLineDash([12, 8]); c.beginPath(); c.moveTo(left, water); c.lineTo(bridge, eye); c.lineTo(right, water); c.stroke(); c.setLineDash([]);
+    c.fillStyle = ink; c.beginPath(); c.arc(bridge, eye, 5, 0, 2 * Math.PI); c.fill();
+    label(c, "Мостик", bridge, eye - 21, ink, 24, LK.font);
+    label(c, "Ватерлиния", 1338, water - 12, C1, 21, LK.font, "right");
+    label(c, "Корма", back, 514, ink, 23, LK.font);
+    label(c, "Нос", front, 514, ink, 23, LK.font);
+    label(c, "По корме " + f(g.aft, 2) + " м", 145, 558, C1, 25, LK.font, "left");
+    label(c, "По носу " + f(g.fore, 2) + " м", 1255, 558, C1, 25, LK.font, "right");
+    label(c, "Полный груз · продольный профиль", 700, 59, ink, 28, LK.font);
+  }
+  var PILOT_TITLE = "Подготовка судна к приёму лоцмана";
+  App.taskWork({
+    disc: "miyus", discName: "Маневрирование и управление судном", id: "miyus-lr7", order: 7, key: "miyus-lr7", file: "МиУС_ЛР7_Приём_лоцмана",
+    no: "ЛР 7", short: "ЛР №7", eyebrow: "МиУС · Лабораторная работа №7", titleKind: "Лабораторная работа",
+    title: PILOT_TITLE, titleTopic: PILOT_TITLE,
+    desc: "Лоцманская карточка, три чек-листа, Air Draft и схема дистанций затемнения по носу и корме.",
+    variants: 12, defaultVariant: 7, variantLabel: "Экипаж (судно)", variantName: labVariantName, varText: labVariantText, variantData: vd7, summary: false,
+    hint: methodLink(63, "Задание") + " · " + methodLink(178, "Лоцманская карточка") + " · " + methodLink(179, "Оборудование") +
+      " · " + methodLink(180, "Pilotage Checklist") + " · " + methodLink(181, "Обмен капитан–лоцман") + " · " + methodLink(182, "Посадка и высадка") +
+      " · " + methodLink(183, "Лоцман на борту") + " · " + methodLink(184, "Схема затемнения"),
+    sections: [
+      { title: "Размерения судна", fields: [
+        ["Lmax", "Наибольшая длина", { num: true, unit: "м" }], ["d", "Осадка в грузу", { num: true, unit: "м" }],
+        ["side", "Высота борта", { num: true, unit: "м" }], ["house", "Высота надстройки над палубой", { num: true, unit: "м" }],
+        ["bow", "От мостика до носа", { num: true, unit: "м" }], ["stern", "От мостика до кормы", { num: true, unit: "м" }]
+      ] },
+      { title: "Сведения для карточки", note: "Заполняются по заданию или судовым документам, если эти данные выданы.", fields: [
+        ["call", "Позывной"], ["flag", "Флаг"], ["port", "Порт"], ["voyage", "Рейс"],
+        ["boarding", "Место, борт и время приёма лоцмана", { wide: true }],
+        ["gear", "Оборудование и неисправности", { area: true, rows: 2 }], ["remarks", "Дополнительные сведения", { area: true, rows: 2 }]
+      ] }
+    ],
+    figs: { blind7: { caption: "Схема затенения по носу и корме в полном грузу", draw: drawBlind7 } }, solve: solve7
+  });
+
+  /* ЛР №8 — приложения 2 и таблицы 8.1–8.3 (с. 64–77, 142–145). */
+  var UKC_DATA = [
+    // Глубина на карте, FWA, солёность, доля осадки, волнение, крен.
+    [12, 8, 26, 0.004, 0.6, 3], [15, 16, 32, -0.002, 0.5, 4], [15, 20, 13, 0.012, 0.4, 2],
+    [18, 35, 7, 0.016, 0.3, 3], [17, 68, 16, 0.010, 0.2, 3], [18, 72, 20, 0.008, 0.2, 2],
+    [11, 8, 33, 0.002, 0.3, 1], [13, 17, 15, 0.007, 0.3, 2], [15, 17, 20, 0.006, 0.5, 3],
+    [12, 18, 26, 0.004, 0.4, 3], [17, 54, 33, 0.014, 0.3, 2], [19, 12, 23, 0.003, 0.2, 1]
+  ];
+  var TIDE_DATA = [
+    // Прил. 2, строки 37–40. В каждой ячейке время и высота в метрах.
+    [["03:40", 2.6], ["14:50", 0.2], ["22:30", 2.9], ["07:30", 0.4]],
+    [["09:15", 3.1], ["18:50", 1.1], ["03:10", 3.6], ["11:30", 1.4]],
+    [["00:15", 1.9], ["10:00", 0.7], ["20:10", 2.4], ["06:40", 1.0]],
+    [["02:00", 3.0], ["10:00", 0.4], ["19:05", 3.5], ["07:15", 0.6]],
+    [["07:15", 2.5], ["17:00", 0.9], ["01:00", 3.7], ["09:30", 1.3]],
+    [["03:30", 4.1], ["13:20", 1.3], ["23:40", 4.9], ["10:10", 1.8]],
+    [["00:44", 4.2], ["12:50", 0.2], ["19:33", 5.9], ["07:10", 0.5]],
+    [["09:30", 3.1], ["17:50", 1.1], ["02:10", 6.6], ["11:30", 1.4]],
+    [["00:15", 2.9], ["10:00", 0.7], ["20:18", 4.3], ["06:44", 3.0]],
+    [["02:00", 2.0], ["10:00", 0.4], ["21:05", 4.3], ["07:15", 1.6]],
+    [["04:55", 4.9], ["17:40", 0.9], ["01:00", 6.4], ["09:30", 1.6]],
+    [["06:38", 3.0], ["13:26", 1.3], ["23:52", 4.9], ["11:11", 1.6]]
+  ];
+  var TIDE_LABELS = ["Высокая малая вода (MHLW)", "Низкая малая вода (MLLW)", "Высокая полная вода (MHHW)", "Низкая полная вода (MLHW)"];
+  var UKC_QUESTIONS = [
+    ["Почему меняется осадка на мелководье?", "Скоростное проседание и динамический дифферент увеличивают погружение корпуса. Меняются глубина и уровень воды, а крен, волнение и плотность меняют положение нижней точки судна."],
+    ["Что учитывается при оценке запаса воды?", "Глубина карты, уровень воды, точность исходных данных, наибольшая осадка, плотность или солёность, крен, дифферент, волнение, скоростное проседание и требуемый навигационный запас."],
+    ["Как оценить влияние крена по ТМЭ?", "По данным или диаграмме о проседании при крене выбирают поправку для заданной загрузки и угла. В этой работе прибавку к максимальному погружению определяют геометрически по формулам (8.8) и (8.16)."],
+    ["Как мелководье влияет на маневренность?", "Растёт сопротивление, изменяются эффективность руля, поворотливость и торможение. В стеснённой акватории дополнительно учитывают взаимодействие с берегами и другими судами."],
+    ["Как Cb влияет на проседание?", "В первом способе проседание пропорционально Cb. Во втором Cb определяет выбор коэффициента 1,7, 2,0 или 2,4."],
+    ["Как строят график прилива?", "Отмечают моменты и отметки полной и малой воды. Между точками располагают середину и четверти интервала. Нижнюю четверть опускают, верхнюю поднимают на 0,1 размаха. Через точки проводят плавную кривую."],
+    ["Что называют элементами прилива?", "Моменты и высоты полной и малой воды, величина прилива как разность высот, а также продолжительность подъёма или падения уровня воды."],
+    ["Для чего нужна палубная линия?", "Это видимая отметка на обоих бортах, от которой отсчитывают назначенный надводный борт."],
+    ["Как устроена грузовая марка?", "Комплект включает палубную линию, диск Плимсоля с горизонтальной чертой и линии допустимой загрузки для разных вод и сезонов. Марки наносят на обоих бортах у миделя."],
+    ["Как снять осадку при крене?", "Показания с левого и правого борта снимают у носа, миделя и кормы. Полусумма показаний пары даёт осадку в диаметральной плоскости в соответствующем сечении. Максимальное погружение оценивают с поправкой на крен."]
+  ];
+  function tideMinutes(value) {
+    var m = /^(\d{1,2}):(\d{2})$/.exec(String(value || "").trim());
+    return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : NaN;
+  }
+  function tideClock(minutes) {
+    var t = (Math.round(minutes) % 1440 + 1440) % 1440;
+    return String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+  }
+  function tidePair(i) {
+    var extremes = TIDE_DATA[i].map(function (row, index) {
+      return { t: tideMinutes(row[0]), h: row[1], high: index >= 2 };
+    });
+    var pairs = [];
+    extremes.forEach(function (start) {
+      extremes.forEach(function (end) {
+        if (start.high === end.high || (start.high ? start.h <= end.h : start.h >= end.h)) return;
+        var a = start.t > 720 ? start.t - 1440 : start.t, b = end.t < 720 ? end.t + 1440 : end.t;
+        if (b > a) pairs.push({ start: start, end: end, span: b - a });
+      });
+    });
+    pairs.sort(function (a, b) { return a.span - b.span; });
+    return pairs[0];
+  }
+  function vd8(v) {
+    var ship = shipOf(v), i = ship.no - 1, ttd = UKC_DATA[i], tide = tidePair(i);
+    return { variant: String(ship.no), Lpp: ship.Lpp, B: ship.B, d: ship.d, disp: ship.disp, rho: RHO_W[i],
+      H: ttd[0], fwa: ttd[1], salt: ttd[2], saltFactor: ttd[3], E: ttd[4], heel: ttd[5],
+      begin: tideClock(tide.start.t), end: tideClock(tide.end.t), hBegin: tide.start.h, hEnd: tide.end.h, at: "12:00" };
+  }
+  function tideHeight(z) {
+    // Монотонная кубическая интерполяция по графику рис. 8.7. Шаг по времени равен четверти интервала.
+    var heights = [0, 0.15, 0.5, 0.85, 1], slopes = [0.2, 0.84, 1.4, 0.84, 0.2];
+    var segment = Math.min(3, Math.floor(z * 4)), x = z * 4 - segment, xx = x * x, xxx = xx * x;
+    return (2 * xxx - 3 * xx + 1) * heights[segment] + (xxx - 2 * xx + x) * slopes[segment] / 4 +
+      (-2 * xxx + 3 * xx) * heights[segment + 1] + (xxx - xx) * slopes[segment + 1] / 4;
+  }
+  function solve8(d) {
+    var i = shipOf(d.variant).no - 1, draft = labNumber(d.d), L = labNumber(d.Lpp), B = labNumber(d.B);
+    var disp = labNumber(d.disp), rho = labNumber(d.rho) / 1000, H = labNumber(d.H), E = labNumber(d.E);
+    var fwa = labNumber(d.fwa), heel = labNumber(d.heel), salt = labNumber(d.salt), saltFactor = labNumber(d.saltFactor);
+    var t0 = tideMinutes(d.begin), t1 = tideMinutes(d.end), at = tideMinutes(d.at);
+    var h0 = labNumber(d.hBegin), h1 = labNumber(d.hEnd), warn = [];
+    if (![draft, L, B, disp, rho, H].every(function (x) { return isFinite(x) && x > 0; }) ||
+        ![E, fwa, heel, salt, saltFactor].every(isFinite) || E < 0 || fwa < 0 || Math.abs(heel) > 90 || salt < 0) {
+      return { warn: ["Проверьте размерения, глубину, плотность воды и поправки к осадке."], steps: [] };
+    }
+    if (![t0, t1, at, h0, h1].every(isFinite) || t0 === t1 || h0 === h1) {
+      return { warn: ["Укажите разные моменты и высоты полной и малой воды, а также время расчёта в формате ЧЧ:ММ."], steps: [] };
+    }
+    if (t1 < t0) t1 += 1440;
+    if (at < t0) at += 1440;
+    if (at > t1) return { warn: ["Время расчёта должно находиться между выбранными моментами полной и малой воды."], steps: [] };
+    if (t1 - t0 > 720) warn.push("Между выбранными экстремумами более 12 часов. Сверьте пару с заданием.");
+    var hot = h0 + (h1 - h0) * tideHeight((at - t0) / (t1 - t0));
+    var depth = H + hot - E, cb = disp / (rho * L * B * draft);
+    var density = fwa * (1.025 - rho) * 100 / 1.025 / 1000;
+    var correctedDraft = draft + density;
+    if (depth <= 0 || correctedDraft <= 0 || cb > 1) {
+      return { warn: ["Сочетание введённых глубины, осадки и размерений не даёт физически допустимый расчёт. Проверьте Cb, глубину с поправками и осадку."], steps: [] };
+    }
+    var ratio = depth / correctedDraft, divisor = ratio > 2 ? 100 : 50, squatFormula = ratio > 2 ? "8.6" : "8.7";
+    var angle = Math.abs(heel) * R, heel1 = correctedDraft * (Math.cos(angle) - 1) + B / 2 * Math.sin(angle);
+    var heel2 = draft * (Math.cos(angle) - 1) + B / 2 * Math.sin(angle);
+    var salinity = saltFactor * draft, wave = 0.6 * E;
+    var coefficient = cb < 0.7 ? 1.7 : cb <= 0.8 ? 2 : 2.4;
+    var icorelsFormula = cb < 0.7 ? "8.11" : cb <= 0.8 ? "8.12" : "8.13";
+    var rows = [3, 5, 7, 9].map(function (v) {
+      var vm = v * 1852 / 3600, fr = vm / Math.sqrt(9.81 * H);
+      var squat1 = v * v * cb / divisor;
+      var squat2 = fr < 1 ? coefficient * disp * fr * fr / (L * L * rho * Math.sqrt(1 - fr * fr)) : NaN;
+      return { v: v, vm: vm, fr: fr, squat1: squat1, squat2: squat2,
+        ukc1: depth - (draft + squat1 + heel1 + density), ukc2: depth - (draft + squat2 + salinity + heel2 + wave) };
+    });
+    var min = rows.reduce(function (a, row) { return Math.min(a, row.ukc1, isFinite(row.ukc2) ? row.ukc2 : Infinity); }, Infinity);
+    if (rows.some(function (row) { return row.fr >= 1; })) warn.push("Для скоростей с Fr ≥ 1 формула ICORELS не определена.");
+    if (min <= 0) warn.push("В одном из расчётных режимов запас воды под килем неположителен.");
+    var statement = "Минимум среди рассчитанных значений — " + f(min, 3) + " м.";
+    var eg = rows[2];
+    return { warn: warn, rows: rows, tide: { t0: t0, t1: t1, at: at, h0: h0, h1: h1, hot: hot }, steps: [
+      { no: 1, noLabel: "1. ", title: "Исходные данные и график уровня воды",
+        paras: ["Цель работы — рассчитать запас воды под килем двумя способами и сопоставить результаты при 3, 5, 7 и 9 уз.",
+          "В качестве расчётного участка по умолчанию использована ближайшая подходящая пара малой и полной воды из приложения 2, охватывающая 12:00. Хронологический порядок и высоты определяют, поднимается или падает уровень. График проходит через точки рис. 8.7 и даёт приближённую высоту.",
+          "Использованный участок: " + tideClock(t0) + " (" + f(h0, 2) + " м) → " + tideClock(t1) + " (" + f(h1, 2) + " м)."],
+        lines: ["Hрасч = H + hпр − E = " + f(H, 3) + " + " + f(hot, 3) + " − " + f(E, 3) + " = " + f(depth, 3) + " м."],
+        tables: [
+          { headers: ["Параметр", "Значение"], widths: [10, 6.65], wrap: true, rows: [
+            ["Lpp / B / d, м", f(L, 2) + " / " + f(B, 2) + " / " + f(draft, 2)], ["Δ, т", f(disp, 0)],
+            ["ρw, кг/м³", f(rho * 1000, 1)], ["H по карте, м", f(H, 2)], ["E, м / φ, °", f(E, 2) + " / " + f(heel, 1)],
+            ["FWA, мм / солёность, ‰", f(fwa, 1) + " / " + f(salt, 1)], ["Коэффициент Δdс/d", f(saltFactor, 3)]
+          ] },
+          { title: "Экстремумы из приложения 2", headers: ["Вид", "Время", "Высота, м"], widths: [10, 3, 3.65], wrap: true,
+            rows: TIDE_DATA[i].map(function (row, index) { return [TIDE_LABELS[index], row[0], f(row[1], 2)]; }) }
+        ], answer: "В " + tideClock(at) + " высота уровня " + f(hot, 3) + " м, глубина с поправками " + f(depth, 3) + " м.",
+        figs: ["tide8"], inlineFigs: true },
+      { no: 2, noLabel: "2. ", title: "Первый способ расчёта",
+        paras: ["Формула (8.4) воспроизведена в записи методички. Результат в миллиметрах переводится в метры. При H/d = 2 используем делитель 50 как вариант с большим проседанием."],
+        lines: [
+          "Cb (8.3) = Δ / (ρw × Lpp × B × d) = " + f(disp, 0) + " / (" + f(rho, 3) + " × " + f(L, 2) + " × " + f(B, 2) + " × " + f(draft, 2) + ") = " + f(cb, 6) + ".",
+          "Δρw (8.4) = FWA × (1,025 − ρw) × 100 / 1,025 = " + f(density * 1000, 3) + " мм = " + f(density, 6) + " м.",
+          "H/d (8.5) = " + f(depth, 3) + " / (" + f(draft, 2) + " + " + f(density, 6) + ") = " + f(ratio, 3) + ".",
+          "Squat₁ (" + squatFormula + ") = V² × Cb / " + divisor + ". При 7 уз Squat₁ = " + f(eg.squat1, 3) + " м.",
+          "F (8.8) = (d + Δρw)(cos φ − 1) + (B/2) sin φ = " + f(heel1, 3) + " м.",
+          "UKC₁ (8.9) = Hрасч − (d + Squat₁ + F + Δρw). При 7 уз UKC₁ = " + f(eg.ukc1, 3) + " м."
+        ],
+        tables: [{ title: "Запас воды под килем по первому способу (табл. 8.4)", headers: ["Hрасч, м", "d, м", "V, уз", "Squat₁, м", "F, м", "Δρw, м", "UKC₁, м"],
+          rows: rows.map(function (row) { return [f(depth, 3), f(draft, 2), String(row.v), f(row.squat1, 3), f(heel1, 3), f(density, 5), f(row.ukc1, 3)]; }) }] },
+      { no: 3, noLabel: "3. ", title: "Второй способ расчёта ICORELS",
+        paras: ["Для числа Фруда по глубине применяется глубина по карте. Поправка Δdс берётся отдельно по коэффициенту табл. 8.1. Поправка Δdв учитывает изменение осадки на волнении, а E при расчёте Hрасч учитывает снижение уровня воды."],
+        lines: [
+          "Fr (8.14) = (V × 1852 / 3600) / √(g × H). При 7 уз Fr = " + f(eg.fr, 6) + ".",
+          "Squat₂ (" + icorelsFormula + ") = " + f(coefficient, 1) + " × Δ × Fr² / (Lpp² × ρw × √(1 − Fr²)).",
+          "Δdс = " + f(saltFactor, 3) + " × d = " + f(salinity, 5) + " м.",
+          "Δdкр (8.16) = (B/2) sin φ − d(1 − cos φ) = " + f(heel2, 3) + " м.",
+          "Δdв (8.17) = 0,6 × E = " + f(wave, 3) + " м.",
+          "UKC₂ (8.10) = Hрасч − (d + Squat₂ + Δdс + Δdкр + Δdв)." + (isFinite(eg.ukc2) ? " При 7 уз UKC₂ = " + f(eg.ukc2, 3) + " м." : "")
+        ],
+        tables: [{ title: "Запас воды под килем по второму способу (табл. 8.5)",
+          headers: ["Hрасч, м", "V, уз", "V, м/с", "Fr", "Squat₂, м", "d, м", "Δdс, м", "Δdкр, м", "Δdв, м", "UKC₂, м"], size: 9,
+          rows: rows.map(function (row) { return [f(depth, 3), String(row.v), f(row.vm, 3), f(row.fr, 3), f(row.squat2, 3), f(draft, 2),
+            f(salinity, 4), f(heel2, 3), f(wave, 3), f(row.ukc2, 3)]; }) }] },
+      { no: 4, noLabel: "4. ", title: "Сопоставление результатов и вывод", lines: [],
+        tables: [{ title: "Сравнение расчётов (табл. 8.6)", headers: ["V, уз", "UKC₁, м", "UKC₂, м", "UKC₁ − UKC₂, м", "Меньший запас"], widths: [2, 3, 3, 4, 4.65],
+          rows: rows.map(function (row) {
+            var diff = row.ukc1 - row.ukc2;
+            return [String(row.v), f(row.ukc1, 3), f(row.ukc2, 3), fsg(diff, 3), !isFinite(diff) ? "—" : Math.abs(diff) < 0.0005 ? "Равны" : diff < 0 ? "Первый способ" : "Второй способ"];
+          }) }],
+        after: ["С ростом скорости возрастает проседание и уменьшается расчётный запас. Способы различаются моделью проседания, поправками на свойства воды и дополнительной поправкой к осадке на волнении во втором способе. " + statement +
+          " Запас относится к заданным учебным условиям и сравнивается с допустимым минимумом для конкретной акватории."],
+        answer: statement, figs: ["squat8", "ukc8"], inlineFigs: true },
+      { no: 5, noLabel: "5. ", newPage: true, title: "Контрольные вопросы", lines: [],
+        tables: [{ headers: ["Вопрос", "Ответ"], widths: [5.1, 11.55], wrap: true, lefts: [1], rows: UKC_QUESTIONS }] },
+      { no: 6, noLabel: "", title: "Использованные источники", lines: [],
+        paras: ["Сливаев Б. Г. Теоретические и практические основы управления судном. Владивосток, 2027. С. 64–77, приложение 2."] }
+    ] };
+  }
+  function drawTide8(cv, LK, d, r) {
+    var t = r.tide, ticks = [t.t0, t.at, t.t1].filter(function (x, i, a) { return a.indexOf(x) === i; });
+    var curve = Array.from({ length: 41 }, function (_, i) {
+      var z = i / 40;
+      return [t.t0 + z * (t.t1 - t.t0), t.h0 + (t.h1 - t.h0) * tideHeight(z)];
+    });
+    var points = [[t.t0, t.h0], [t.t1, t.h1]];
+    if (t.at !== t.t0 && t.at !== t.t1) points.splice(1, 0, [t.at, t.hot]);
+    drawGraph(cv, LK, {
+      title: "Высота уровня воды между МВ и ПВ", xlab: "Время", ylab: "Высота, м", xmin: t.t0, xmax: t.t1,
+      xticks: ticks, xformat: tideClock, xres: (t.t1 - t.t0) / 160, legendLeft: t.h1 >= t.h0, legendW: 380,
+      series: [
+        { name: "Кривая уровня", color: C1, pts: curve, dense: true },
+        { name: "Расчётные точки", color: C2, pts: points, noLine: true, drop: true, outer: true, nd: 3 }
+      ]
+    });
+  }
+  function drawUKC8(cv, LK, r, keys, title, ylab) {
+    drawGraph(cv, LK, {
+      title: title, xlab: "Скорость V, уз", ylab: ylab, xmin: 3, xmax: 9, xstep: 2,
+      legendLeft: keys[0] === "squat1", legendBottom: keys[0] === "ukc1", legendW: 350,
+      series: keys.map(function (key, index) {
+        return { name: index ? "Второй способ" : "Первый способ", color: index ? C2 : C1, outer: !index, nd: 3,
+          dash: index ? [10, 6] : [], lab: key.indexOf("ukc") === 0 ? function () { return ""; } : undefined,
+          pts: r.rows.filter(function (row) { return isFinite(row[key]); }).map(function (row) { return [row.v, row[key]]; }) };
+      })
+    });
+  }
+  var UKC_TITLE = "Расчёт запаса воды под килем";
+  App.taskWork({
+    disc: "miyus", discName: "Маневрирование и управление судном", id: "miyus-lr8", order: 8, key: "miyus-lr8", file: "МиУС_ЛР8_Запас_воды_под_килем",
+    no: "ЛР 8", short: "ЛР №8", eyebrow: "МиУС · Лабораторная работа №8", titleKind: "Лабораторная работа",
+    title: UKC_TITLE, titleTopic: UKC_TITLE,
+    desc: "График уровня воды, расчёт скоростного проседания и запаса под килем двумя способами при 3, 5, 7 и 9 уз.",
+    variants: 12, defaultVariant: 7, variantLabel: "Экипаж (судно)", variantName: labVariantName, varText: labVariantText, variantData: vd8, summary: false,
+    hint: methodLink(71, "Задание и табл. 8.1") + " · " + methodLink(73, "Рис. 8.7 и табл. 8.2") + " · " +
+      methodLink(74, "Таблица углов крена") + " · " + methodLink(77, "Сравнение результатов"),
+    sections: [
+      { title: "Параметры судна и акватории", fields: [
+        ["Lpp", "Длина между перпендикулярами", { num: true, unit: "м" }], ["B", "Ширина", { num: true, unit: "м" }],
+        ["d", "Осадка в грузу", { num: true, unit: "м" }], ["disp", "Водоизмещение", { num: true, unit: "т" }],
+        ["rho", "Плотность воды", { num: true, unit: "кг/м³" }], ["H", "Глубина по карте", { num: true, unit: "м" }],
+        ["E", "Высота волнения", { num: true, unit: "м" }], ["heel", "Крен", { num: true, unit: "°" }],
+        ["fwa", "Поправка на пресную воду FWA", { num: true, unit: "мм" }], ["salt", "Солёность (табл. 8.1)", { num: true, unit: "‰" }],
+        ["saltFactor", "Коэффициент поправки Δdс/d (табл. 8.1)", { num: true }]
+      ] },
+      { title: "Моменты и высоты полной и малой воды",
+        note: "По умолчанию выбрана ближайшая подходящая пара из приложения 2 для 12:00. Если по заданию нужна другая пара, введите время и высоту в начале и конце участка. Время в формате ЧЧ:ММ.",
+        fields: [["begin", "Время первого экстремума"], ["hBegin", "Высота первого экстремума", { num: true, unit: "м" }],
+          ["end", "Время второго экстремума"], ["hEnd", "Высота второго экстремума", { num: true, unit: "м" }], ["at", "Время расчёта"]] }
+    ],
+    figs: {
+      tide8: { caption: "График уровня воды и расчётная отметка", draw: drawTide8 },
+      squat8: { caption: "Скоростное проседание двумя способами", draw: function (cv, LK, d, r) { drawUKC8(cv, LK, r, ["squat1", "squat2"], "Скоростное проседание", "Squat, м"); } },
+      ukc8: { caption: "Запас воды под килем двумя способами", draw: function (cv, LK, d, r) { drawUKC8(cv, LK, r, ["ukc1", "ukc2"], "Запас воды под килем", "UKC, м"); } }
+    }, solve: solve8
   });
 
   return { SHIPS: SHIPS, CA: CA, CA_PHI: CA_PHI, CREW: CREW, trueWind: trueWind, alphaOf: alphaOf, solve: solve, vd: vd,
