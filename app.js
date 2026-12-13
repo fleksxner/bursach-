@@ -18877,6 +18877,188 @@ var MIYUS = (function () {
     }, solve: solve8
   });
 
+  /* ЛР №9 — «Плавание в стеснённых водах», с. 78–96 и приложение 2. */
+  var CHANNEL_DEPTHS = [[9, 10], [10.5, 11.5], [10.5, 12], [14, 15], [12, 13], [14, 16],
+    [9, 10], [10.5, 11.5], [12, 14], [10, 13], [15, 17], [12, 15]];
+  var CHANNEL_SPEEDS = {
+    "2.5": [0.20, 0.25], "3": [0.30, 0.30], "4": [0.40, 0.50], "5": [0.50, 0.50], "6": [0.50, 0.50]
+  };
+  var CHANNEL_FACTORS = [3, 4, 2.5, 5, 6, 4];
+  var CHANNEL_QUESTIONS = [
+    ["Как образуются волны вокруг судна на мелководье?", "Нос и корма создают расходящиеся и поперечные волны. При уменьшении глубины изменяются их форма и направление, растут волновое сопротивление и амплитуда волн."],
+    ["Что такое спутная волна?", "Мощная поперечная волна у носа судна, возникающая при приближении скорости судна к критической скорости распространения волн на данной глубине."],
+    ["Что такое проседание корпуса?", "Увеличение погружения корпуса в движении относительно осадки на стоянке. На носу и корме величина может различаться из-за изменения дифферента."],
+    ["Почему судно проседает?", "В стеснённом проходе под днищем и вдоль бортов ускоряется обратный поток и снижается давление. Судно погружается глубже, а неравномерное изменение давления меняет дифферент."],
+    ["Что показывает число Фруда?", "Безразмерное отношение скорости к масштабу скорости волн. По длине Fn = V / √(gL), по глубине Fnh = V / √(gH)."],
+    ["Как мелководье меняет маневренность?", "Растут сопротивление и проседание, уменьшается угол дрейфа на циркуляции, увеличиваются выдвиг и тактический диаметр. Устойчивость на прямом курсе может улучшиться."],
+    ["Как определить границу влияния мелководья?", "В пособии приведены оценки H = 3√(B × d) по (9.7) и H < 4d + 3V²/g по (9.8). B и d берутся в метрах, V — в м/с."],
+    ["Чем канал отличается от открытого мелководья?", "Помимо дна поток ограничивают стенки. Появляется взаимодействие с берегами и другими судами, критическая скорость зависит от сечения канала."],
+    ["Что такое фактор заполнения канала?", "Bf = S/Ax, где S — площадь поперечного сечения канала, Ax — площадь подводного сечения корпуса на миделе. При меньшем Bf поток стеснён сильнее."],
+    ["Какая ширина достаточна для циркуляции?", "По критерию (9.9) для самостоятельной циркуляции без ветра и течения ширина акватории b должна превышать 8L."],
+    ["Какое судно считается стеснённым своей осадкой?", "По правилу 3(h) МППСС-72, это судно с механическим двигателем, возможность отклониться от курса которого существенно ограничена соотношением осадки с доступными глубиной и шириной судоходных вод."],
+    ["Какой сигнал подаёт такое судно при ограниченной видимости?", "Один продолжительный и два коротких звука подряд с интервалом не более двух минут, правило 35(c) МППСС-72."],
+    ["Что такое критическая скорость распространения волн?", "В модели пособия это предельная скорость распространения судовых волн на данной глубине. При приближении скорости судна к этому значению число Фруда по глубине приближается к единице."],
+    ["Как вычислить критическую скорость распространения волн?", "По формуле (9.3) Vк = √(gH), где H — глубина в метрах, результат в м/с."],
+    ["Как влияет рельеф дна и узкости?", "На стороне с меньшей глубиной или меньшим зазором меняются скорость потока и давление. Судно испытывает поперечную силу, а нос может разворачиваться в сторону более глубокой воды."],
+    ["Что такое эффект чистой воды?", "Тенденция носа отклоняться от ближайшей стенки или мелководной стороны к более свободной воде. Одновременно корму может притягивать к берегу."],
+    ["Как проходят мимо ошвартованных судов?", "С заблаговременным снижением скорости и достаточным боковым запасом. Учитывают просадку уровня и волны от проходящего судна, способные нагрузить швартовы."],
+    ["Какие сигналы подают при маневрировании в узкости?", "У закрытого изгиба — один продолжительный с таким же ответом. При обгоне в узкости — два продолжительных и один короткий для обгона по правому борту обгоняемого, два продолжительных и два коротких для левого. Согласие — продолжительный, короткий, продолжительный, короткий. При сомнении — не менее пяти коротких частых, правило 34."],
+    ["Как расходятся с работающим земснарядом?", "Если земснаряд ограничен в возможности маневрировать и создаёт препятствие, проходят со стороны двух зелёных круговых огней или двух ромбов. Сторону двух красных огней или двух шаров обходят. Учитывают правила 9 и 27(d)."],
+    ["Как влияет течение в узкости?", "Меняет путевую скорость и снос. Для проседания важна скорость относительно воды. Неравномерное течение у изгибов и берегов может дополнительно разворачивать судно."]
+  ];
+  function vd9(v) {
+    var ship = shipOf(v), i = ship.no - 1;
+    return { variant: String(ship.no), Lpp: ship.Lpp, B: ship.B, d: ship.d, disp: ship.disp, rho: RHO_W[i],
+      H1: CHANNEL_DEPTHS[i][0], H2: CHANNEL_DEPTHS[i][1], bf: String(CHANNEL_FACTORS[i % 6]) };
+  }
+  function solve9(d) {
+    var L = labNumber(d.Lpp), B = labNumber(d.B), draft = labNumber(d.d), mass = labNumber(d.disp);
+    var rho = labNumber(d.rho) / 1000, H1 = labNumber(d.H1), H2 = labNumber(d.H2), bf = labNumber(d.bf);
+    var speedFactors = CHANNEL_SPEEDS[bf], g = 9.8, toMs = 1852 / 3600, bfR = 9;
+    if (![L, B, draft, mass, rho].every(function (x) { return isFinite(x) && x > 0; }) ||
+        ![H1, H2].every(function (x) { return isFinite(x) && x > draft; }) || !speedFactors) {
+      return { warn: ["Проверьте размерения, плотность и фактор заполнения. Обе глубины должны превышать осадку."], steps: [] };
+    }
+    var volume = mass / rho, cb = volume / (L * B * draft);
+    if (cb > 1 || !isFinite(cb)) return { warn: ["Коэффициент полноты превышает 1. Проверьте размерения и водоизмещение."], steps: [] };
+    var cBow = 90 * cb * Math.pow(B / L, 2), HD = 1.3 * draft, waveSpeed = Math.sqrt(g * HD);
+    var channels = [H1, H2].map(function (H) {
+      var root = Math.sqrt(g * H);
+      return { H: H, root: root, critical: 0.266 * Math.sqrt(bfR - 1) * root,
+        allowed: speedFactors.map(function (k) { return k * root; }) };
+    });
+    function demin(v) {
+      var frh = v / waveSpeed, loss = frh < 1 ? Math.min(0, 4.4 * (HD / draft) - 34 * frh) : NaN;
+      return { frh: frh, loss: loss, remaining: v / toMs * (1 + loss / 100) };
+    }
+    var rows = [6, 8, 10, 12, 14].map(function (kn) {
+      var v = kn * toMs, fn = v / Math.sqrt(g * L);
+      return { kn: kn, v: v, fn: fn, loss: demin(v), channel: channels.map(function (ch) {
+        var fnh = v / ch.root, s = 1.5 * (draft / ch.H) * cb * B * fn * fn;
+        var tau = fnh < 1 ? 0.1 * volume / Math.pow(0.1 * L, 3) * fnh * fnh / Math.sqrt(1 - fnh * fnh) : NaN;
+        var cot = tau * L / 100, ratio = v / ch.critical;
+        var cv = 8 * ratio * ratio * (Math.pow(ratio - 0.5, 4) + 0.0625);
+        var stern = 0.55 * cv * (ch.H - draft) / Math.pow(ch.H / draft - 0.4, 2);
+        return { fnh: fnh, s: s, tau: tau, cot: cot, total: s + cot, ratio: ratio, cv: cv, stern: stern, bow: cBow * stern };
+      }) };
+    });
+    function table(title, headers, data, widths) { return { title: title, headers: headers, rows: data, widths: widths }; }
+    function formatRow(values) { return values.map(function (x, i) { return typeof x === "number" ? f(x, i ? 3 : 0) : x; }); }
+    function range(values, divisor) {
+      return values[0] === values[1] ? f(values[0] / divisor, 2) : values.map(function (x) { return f(x / divisor, 2); }).join("–");
+    }
+    var one = rows[0], last = rows[rows.length - 1];
+    var names = channels.map(function (ch, i) { return "H" + (i + 1) + " = " + g0(ch.H) + " м"; });
+    var limitKn = channels.map(function (ch) { return range(ch.allowed, toMs); });
+    var over = rows.some(function (row) { return row.channel.some(function (ch) { return ch.ratio >= 1; }); });
+    var questions = CHANNEL_QUESTIONS.map(function (item, i) { return [String(i + 1) + ". " + item[0], item[1]]; });
+    var warn = [];
+    if (over) warn.push("При V ≥ Vкр числа по Ремишу приведены как формальное продолжение формулы.");
+    if (rows.some(function (row) { return row.channel.some(function (ch) { return ch.fnh >= 1; }) || row.loss.frh >= 1; })) {
+      warn.push("Формула Хуфта или Демина вне области расчёта при Fnh ≥ 1. В соответствующих ячейках стоит прочерк.");
+    }
+    return { warn: warn, rows: rows, names: names, steps: [
+      { no: 1, noLabel: "1. ", title: "Увеличение осадки носом", paras: [
+        "Цель работы — оценить изменение осадки и скорости судна при проходе двух каналов и сопоставить результаты расчёта проседания.",
+        "Судно принято на ровном киле. Осадки носом и кормой равны средней осадке " + f(draft, 2) + " м. Скорость отсчитывается относительно воды."
+      ], lines: [
+        "L = " + f(L, 2) + " м, B = " + f(B, 2) + " м, Δ = " + f(mass, 0) + " т, ρw = " + f(rho, 3) + " т/м³.",
+        names.join(", ") + ", g = 9,8 м/с². V (м/с) = V (уз) × 1852 / 3600.",
+        "∇ = Δ / ρw = " + f(volume, 2) + " м³, Cb = ∇ / (L × B × d) = " + f(cb, 6) + ".",
+        "Fn = V / √(gL), s = 1,5 × (d/H) × Cb × B × Fn² (9.4).",
+        "Fnh = V / √(gH), τ (%) = [0,1∇ / (0,1L)³] × Fnh² / √(1 − Fnh²) (9.6).",
+        "CoT = τ × L / 100. В учебной схеме задания принимаем CoT как добавку к носовой осадке. Σнос = s + CoT."
+      ], tables: [
+        table("Скоростная составляющая", ["V, уз", "V, м/с", "Fn", "s при H1, м", "s при H2, м"],
+          rows.map(function (x) { return formatRow([x.kn, x.v, x.fn, x.channel[0].s, x.channel[1].s]); })),
+        table("Поправка от дифферента по Хуфту", ["V, уз", "V, м/с", "Fnh (H1)", "τ (H1), %", "CoT (H1), м", "Fnh (H2)", "τ (H2), %", "CoT (H2), м"],
+          rows.map(function (x) { return formatRow([x.kn, x.v].concat(x.channel.flatMap(function (ch) { return [ch.fnh, ch.tau, ch.cot]; }))); }), [1.35, 1.8, 1.9, 2.1, 2.6, 1.9, 2.1, 2.9]),
+        table("Суммарное увеличение осадки носом", ["V, уз", "Σнос при H1, м", "Σнос при H2, м"],
+          rows.map(function (x) { return formatRow([x.kn, x.channel[0].total, x.channel[1].total]); }), [3, 6.8, 6.8])
+      ], after: ["При 6 уз и " + names[0] + " получаем s = " + f(one.channel[0].s, 3) + " м и CoT = " + f(one.channel[0].cot, 3) +
+        " м. Их сумма, вычисленная до округления, равна " + f(one.channel[0].total, 3) + " м."],
+        answer: channels.map(function (ch, i) {
+          var total = last.channel[i].total;
+          return names[i] + " — " + (isFinite(total) ? f(total, 3) + " м при 14 уз" : "Fnh ≥ 1 при 14 уз");
+        }).join(". ") + "."
+      },
+      { no: 2, noLabel: "2. ", title: "Допустимая скорость и потери на мелководье", newPage: true,
+        paras: ["Для оценки скорости в каналах применяем фактор Bf по табл. 9.4. Для расчёта потерь по Демину используем отдельную заданную глубину 1,3d."],
+        lines: ["Bf = " + g0(bf) + ". Vдоп = " + range(speedFactors, 1) + " × √(gH).",
+          "HД = 1,3d = " + f(HD, 2) + " м. ΔV% = min(0, 4,4 × HД/d − 34 × V/√(gHД)) (9.12)."],
+        tables: [
+          table("Допустимая скорость по табл. 9.4", ["Канал", "H, м", "Bf", "√(gH), м/с", "Vдоп, м/с", "Vдоп, уз"],
+            channels.map(function (ch, i) { return ["H" + (i + 1), g0(ch.H), g0(bf), f(ch.root, 3), range(ch.allowed, 1), limitKn[i]]; })),
+          table("Потери скорости по формуле Демина при HД = " + f(HD, 2) + " м", ["V, уз", "V, м/с", "Fnh", "ΔV, %", "V с учётом потерь, уз"],
+            rows.map(function (x) { return [String(x.kn), f(x.v, 3), f(x.loss.frh, 3), f(x.loss.loss, 2), f(x.loss.remaining, 2)]; }), [2, 2.6, 2.5, 3.3, 6.2])
+        ], after: ["Отрицательное ΔV означает уменьшение скорости. V с учётом потерь = V × (1 + ΔV%/100).",
+          "Скорости 6–14 уз заданы для сравнения проседания. Превышение значения по табл. 9.4 выделяет режимы, лежащие выше учебной оценки допустимой скорости."],
+        answer: "По табл. 9.4 при H1 — " + limitKn[0] + " уз, при H2 — " + limitKn[1] + " уз."
+      },
+      { no: 3, noLabel: "3. ", title: "Проседание носом и кормой методом Ремиша", newPage: true,
+        paras: ["Для расчёта критической скорости канала в этом задании по примечанию на с. 95 принимаем Bf = 9. Исходная осадка на каждой оконечности равна " + f(draft, 2) + " м."],
+        lines: ["Vкр = 0,266 × √(9 − 1) × √(gH) (9.17).",
+          "Vкр при H1 = " + f(channels[0].critical, 3) + " м/с (" + f(channels[0].critical / toMs, 2) + " уз).",
+          "Vкр при H2 = " + f(channels[1].critical, 3) + " м/с (" + f(channels[1].critical / toMs, 2) + " уз).",
+          "Cδн = 90 × Cb × B² / L² = " + f(cBow, 4) + ", Cδк = 1 (9.14).",
+          "x = V/Vкр, Cv = 8x²[(x − 0,5)⁴ + 0,0625] (9.15).",
+          "Δd = 0,55 × Cv × Cδ × (H − d) / (H/d − 0,4)² (9.13)."],
+        tables: channels.map(function (ch, i) {
+          return table(names[i], ["V, уз", "V/Vкр", "Cv", "Δd нос, м", "Δd корма, м", "Режим"],
+            rows.map(function (x) {
+              var r = x.channel[i];
+              return formatRow([x.kn, r.ratio, r.cv, r.bow, r.stern, r.ratio >= 1 ? "V ≥ Vкр" : "V < Vкр"]);
+            }));
+        }), after: over ? ["Значения при V ≥ Vкр оставлены только для сопоставления по заданной формуле. Их нельзя использовать для оценки прохода канала."] : []
+      },
+      { no: 4, noLabel: "4. ", title: "Сравнение результатов и вывод", newPage: true, lines: [],
+        tables: [table("Увеличение осадки носом", ["V, уз", "Σнос H1, м", "Ремиш H1, м", "Разность H1, м", "Σнос H2, м", "Ремиш H2, м", "Разность H2, м"],
+          rows.map(function (x) { return formatRow([x.kn].concat(x.channel.flatMap(function (r) { return [r.total, r.bow, r.bow - r.total]; }))); }))],
+        after: ["Разность равна результату Ремиша минус сумма скоростной и дифферентной составляющих из задания 1.",
+          "Проседание возрастает с ростом скорости. Результаты расходятся из-за различной зависимости от глубины и скорости.",
+          "В задании 1 сравнивается сумма двух составляющих на носу. По Ремишу нос и корму оценивают отдельно, через коэффициент формы Cδ. Значения для кормы в сравнение не входят."],
+        figs: ["channel9"], inlineFigs: true
+      },
+      { no: 5, noLabel: "5. ", title: "Контрольные вопросы о мелководье", newPage: true, lines: [],
+        tables: [{ headers: ["Вопрос", "Ответ"], rows: questions.slice(0, 10), widths: [5.4, 11.2], lefts: [1], wrap: true }] },
+      { no: 6, noLabel: "6. ", title: "Контрольные вопросы о плавании в узкости", newPage: true, lines: [],
+        tables: [{ headers: ["Вопрос", "Ответ"], rows: questions.slice(10), widths: [5.4, 11.2], lefts: [1], wrap: true }],
+        after: ["Источники. Сливаев Б. Г. Теоретические и практические основы управления судном. Владивосток, 2027. С. 78–96, приложение 2. МППСС-72, правила 3, 9, 27, 34 и 35."] }
+    ] };
+  }
+  function drawChannel9(cv, LK, d, r) {
+    var series = [0, 1].flatMap(function (i) {
+      return ["total", "bow"].map(function (key) {
+        return { name: (key === "total" ? "Задание 1, " : "Ремиш, ") + r.names[i], color: i ? C2 : C1,
+          dash: key === "bow" ? [11, 6] : [], lab: function () { return ""; },
+          pts: r.rows.filter(function (row) { return isFinite(row.channel[i][key]); }).map(function (row) { return [row.kn, row.channel[i][key]]; }) };
+      });
+    });
+    drawGraph(cv, LK, { title: "Сравнение проседания носом", xlab: "Скорость относительно воды, уз", ylab: "Увеличение осадки, м",
+      xmin: 6, xmax: 14, xstep: 2, xres: 0.1, legendLeft: true, legendW: 370, series: series });
+  }
+  var CHANNEL_TITLE = "Плавание в стеснённых водах";
+  App.taskWork({
+    disc: "miyus", discName: "Маневрирование и управление судном", id: "miyus-lr9", order: 9, key: "miyus-lr9",
+    file: "МиУС_ЛР9_Плавание_в_стесненных_водах", no: "ЛР 9", short: "ЛР №9", eyebrow: "МиУС · Лабораторная работа №9",
+    titleKind: "Лабораторная работа", title: CHANNEL_TITLE, titleTopic: CHANNEL_TITLE,
+    desc: "Проседание и изменение дифферента в двух каналах, допустимая скорость, потери скорости по Демину и расчёт методом Ремиша.",
+    variants: 12, defaultVariant: 7, variantLabel: "Экипаж (судно)", variantName: labVariantName, varText: labVariantText, variantData: vd9, summary: false,
+    hint: methodLink(92, "Задание") + " · " + methodLink(93, "Проседание и дифферент") + " · " + methodLink(94, "Таблица 9.4 и потери скорости") +
+      " · " + methodLink(95, "Метод Ремиша") + " · " + methodLink(96, "Контрольные вопросы"),
+    sections: [
+      { title: "Судно", fields: [
+        ["Lpp", "Длина между перпендикулярами", { num: true, unit: "м" }], ["B", "Ширина", { num: true, unit: "м" }],
+        ["d", "Осадка на ровном киле", { num: true, unit: "м" }], ["disp", "Водоизмещение", { num: true, unit: "т" }],
+        ["rho", "Плотность воды", { num: true, unit: "кг/м³" }]
+      ] },
+      { title: "Каналы", note: "Глубины берутся из строки 30 приложения 2. Bf по табл. 9.4 используется для допустимой скорости. Для метода Ремиша в задании указан Bf = 9.",
+        fields: [["H1", "Глубина первого канала H1", { num: true, unit: "м" }], ["H2", "Глубина второго канала H2", { num: true, unit: "м" }],
+          ["bf", "Фактор заполнения Bf (табл. 9.4)", { select: [["2.5", "2,5"], ["3", "3"], ["4", "4"], ["5", "5"], ["6", "6"]] }]] }
+    ],
+    figs: { channel9: { caption: "Сопоставление проседания носом для двух глубин", draw: drawChannel9 } }, solve: solve9
+  });
+
   return { SHIPS: SHIPS, CA: CA, CA_PHI: CA_PHI, CREW: CREW, trueWind: trueWind, alphaOf: alphaOf, solve: solve, vd: vd,
     CYW: CYW, CMW: CMW, WAVE: WAVE, DEPTH: DEPTH, coefAt: coefAt, waveAt: waveAt, solve2: solve2s, vd2: vd2, solve3: solve3s, vd3: vd3, solve4: solve4s, vd4: vd4, fOf: fOf };
 })();

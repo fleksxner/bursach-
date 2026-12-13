@@ -1,5 +1,5 @@
 /* Бурсач: офлайн-кэш. Версия меняется при каждой сборке. */
-var V = "bursach-cf3270a7", CORE = ["./", "index.html", "app.js?v=cf3270a7", "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png",
+var V = "bursach-654d18d4", CORE = ["./", "index.html", "app.js?v=654d18d4", "manifest.json", "icon-180.png", "icon-192.png", "icon-512.png",
   "m/miyus-lab/178.jpg", "m/miyus-lab/179.jpg", "m/miyus-lab/180.jpg", "m/miyus-lab/181.jpg",
   "m/miyus-lab/182.jpg", "m/miyus-lab/183.jpg", "m/miyus-lab/184.jpg",
   "m/tus4-pr3/novgorod-holds.jpg", "m/tus4-pr3/novgorod-drafts.jpg", "m/tus4-pr3/stability-table.png"];
